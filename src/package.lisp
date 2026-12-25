@@ -1,3 +1,55 @@
+;;; ui-layout: layout constraints for ui-protocol, solved through
+;;; optimize-protocol (slice UY). The contract is the section "UY contract" of
+;;; docs/capabilities/ui.md in egao1980/cl-stack, and the tests in tests/.
+;;;
+;;; Rules of this system:
+;;; - Only what ui-protocol, optimize-protocol, optimize-protocol/acceptance and
+;;;   optimize-backend-cassowary export is used.
+;;; - Which constraint gives way is optimize-protocol's strengths; whether an
+;;;   inexact answer is good enough is optimize-protocol/acceptance criteria.
+;;;   No tolerance and no precedence code here.
+
+;;; The variables and the row ids of a layout's problem are interned here, so
+;;; a problem prints and reads as data. Nothing else lives in this package.
+(defpackage #:ui-layout/variables
+  (:use))
+
 (defpackage #:ui-layout
   (:use #:cl)
-  (:export))
+  (:export
+   ;; attributes (recognised by name in any package)
+   #:left #:top #:width #:height #:right #:bottom #:center-x #:center-y
+   ;; helpers: each returns a fresh list of constraints
+   #:row #:column #:equal-widths #:equal-heights #:align #:aspect #:named
+   ;; the layout as data
+   #:layout #:make-layout #:layout-with
+   #:layout-children #:layout-constraints #:layout-width #:layout-height
+   #:layout-content #:layout-violation
+   #:layout-variable #:layout-content-id #:layout-problem
+   ;; the node
+   #:constrained #:constrained-constraints #:node-layout
+   ;; view facts
+   #:layout-fact-name #:view-facts-layout
+   ;; solving
+   #:*layout-backend* #:solve-layout #:check-layout #:layout-criteria
+   #:layout-result #:layout-result-layout #:layout-result-status
+   #:layout-result-rectangles #:layout-result-rectangle
+   #:layout-result-solution #:layout-result-judgement
+   #:layout-result-accepted-p #:layout-result-report
+   #:pixel-rectangles
+   ;; the report of an infeasible layout
+   #:layout-report #:layout-report-layout #:layout-report-ids
+   #:layout-report-core #:layout-report-text
+   ;; sessions
+   #:layout-session #:make-layout-session #:layout-session-layout
+   #:layout-session-follow #:layout-resize
+   #:layout-add-constraint #:layout-remove-constraint
+   #:layout-suggest #:layout-end-suggestion #:layout-session-suggestions
+   #:update-layout #:layout-session-status #:layout-session-rectangles
+   #:layout-session-report
+   ;; conditions and the restart of this system (CONTINUE and USE-VALUE are
+   ;; CL's; USE-BACKEND is optimize-protocol's)
+   #:layout-error #:layout-syntax-error
+   #:layout-syntax-error-form #:layout-syntax-error-reason
+   #:layout-infeasible #:layout-infeasible-report
+   #:remove-constraints))
