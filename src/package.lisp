@@ -52,4 +52,39 @@
    #:layout-error #:layout-syntax-error
    #:layout-syntax-error-form #:layout-syntax-error-reason
    #:layout-infeasible #:layout-infeasible-report
+   ;; 0.2.0: the vocabulary's containers as constraint sets
+   #:stack-constraints
+   #:grid-constraints
+   #:split-constraints
+   #:frame-constraints
+   #:tabs-constraints
+   #:form-constraints
+   ;; 0.2.0: a container of natural size
+   #:layout-result-size
+   #:layout-session-size
+   ;; 0.2.0: a tree of boxes
+   #:box
+   #:box-key
+   #:box-keys
+   #:box-children
+   #:box-constraints
+   #:box-content
+   #:box-measured
+   #:box-flexible
+   #:box-scroll
+   #:layout-tree
+   #:make-layout-tree
+   #:layout-tree-box
+   #:layout-tree-follow
+   #:layout-tree-resize
+   #:layout-tree-scroll
+   #:layout-tree-offset
+   #:update-layout-tree
+   #:layout-tree-rectangles
+   #:layout-tree-rectangle
+   #:layout-tree-extent
+   #:layout-tree-status
+   #:layout-tree-report
+   #:layout-tree-infeasible
+   #:layout-tree-infeasible-path
    #:remove-constraints))
