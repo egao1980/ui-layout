@@ -6,8 +6,8 @@ Layout constraints for [ui-protocol](https://github.com/egao1980/ui-protocol), s
 
 The contract is the "UY contract" section of
 [`docs/capabilities/ui.md`](https://github.com/egao1980/cl-stack/blob/main/docs/capabilities/ui.md)
-in egao1980/cl-stack, and the Rove tests in `tests/`. **Status: contract only.** The exported names
-exist as stubs that signal "not implemented".
+in egao1980/cl-stack, and the Rove tests in `tests/`. **Status: implemented (0.1.0).** The three systems
+pass the contract's tests.
 
 Constraints are data. A layout is solved exactly, and one that cannot hold is reported, not guessed:
 

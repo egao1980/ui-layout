@@ -4,4 +4,7 @@
 ;;; ui-protocol/headless are used.
 (defpackage #:ui-layout/headless
   (:use #:cl)
+  (:local-nicknames (#:ui #:ui-protocol)
+                    (#:headless #:ui-protocol/headless)
+                    (#:layout #:ui-layout))
   (:export #:headless-layout #:headless-rectangles))

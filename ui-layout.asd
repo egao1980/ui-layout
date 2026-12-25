@@ -11,7 +11,13 @@
   :serial t
   :components ((:file "package")
                (:file "conditions")
-               (:file "stubs"))
+               (:file "grammar")
+               (:file "layout")
+               (:file "report")
+               (:file "solve")
+               (:file "session")
+               (:file "node")
+               (:file "facts"))
   :in-order-to ((test-op (test-op "ui-layout/tests"))))
 
 (defsystem "ui-layout/headless"
@@ -26,7 +32,7 @@
   :pathname "headless"
   :serial t
   :components ((:file "package")
-               (:file "stubs")))
+               (:file "headless")))
 
 (defsystem "ui-layout/gallery"
   :version "0.1.0"
@@ -37,7 +43,7 @@
   :pathname "gallery"
   :serial t
   :components ((:file "package")
-               (:file "stubs")))
+               (:file "gallery")))
 
 (defsystem "ui-layout/tests"
   :version "0.1.0"
@@ -64,7 +70,8 @@
                (:file "squared-test")
                (:file "acceptance-test")
                (:file "headless-test")
-               (:file "gallery-test"))
+               (:file "gallery-test")
+               (:file "review-test"))
   :perform (test-op (o c)
                     (unless (symbol-call :rove :run c)
                       (error "tests failed for ~A" (component-name c)))))

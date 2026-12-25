@@ -3,5 +3,7 @@
 ;;; contract", Gallery). Plain ui-protocol programs; no backend code.
 (defpackage #:ui-layout/gallery
   (:use #:cl)
+  (:local-nicknames (#:ui #:ui-protocol)
+                    (#:layout #:ui-layout))
   (:export #:layout-gallery-names #:layout-gallery-program
            #:layout-gallery-script #:layout-gallery-checks))
