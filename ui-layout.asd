@@ -19,6 +19,7 @@
                (:file "node")
                (:file "facts")
                (:file "containers")
+               (:file "box")
                (:file "tree"))
   :in-order-to ((test-op (test-op "ui-layout/tests"))))
 

@@ -47,12 +47,22 @@
 
 ;;; ---- subjects ----
 
+(defun positional-key-p (object)
+  "True when OBJECT is (SYMBOL INTEGER), the effective key ui-protocol gives a
+child without a key: SYMBOL not NIL and not a keyword, INTEGER not negative."
+  (and (proper-list-p object)
+       (= 2 (length object))
+       (destructuring-bind (class position) object
+         (and (symbolp class) class (not (keywordp class))
+              (typep position '(integer 0))))))
+
 (defun key-p (object)
-  "True when OBJECT can be a child's key: a string, an integer, or a symbol
-that is not NIL and not :SELF."
+  "True when OBJECT can be a child's key: a string, an integer, a symbol that
+is not NIL and not :SELF, or a positional key."
   (or (stringp object)
       (integerp object)
-      (and (symbolp object) object (not (eq object :self)))))
+      (and (symbolp object) object (not (eq object :self)))
+      (and (consp object) (positional-key-p object))))
 
 (defun subject-p (object)
   "True when OBJECT is :SELF or can be a child's key."
@@ -64,7 +74,9 @@ that is not NIL and not :SELF."
     ((eql :self) "self")
     (string subject)
     (symbol (symbol-name subject))
-    (integer (with-standard-io-syntax (princ-to-string subject)))))
+    (integer (with-standard-io-syntax (princ-to-string subject)))
+    (cons (with-standard-io-syntax
+              (format nil "~A#~D" (symbol-name (first subject)) (second subject))))))
 
 ;;; ---- terms and relations ----
 
