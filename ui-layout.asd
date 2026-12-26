@@ -1,11 +1,13 @@
 (defsystem "ui-layout"
-  :version "0.2.0"
+  :version "0.2.1"
   :description "Layout constraints for ui-protocol, solved through optimize-protocol"
   :author "Nikolai Matiushev"
   :license "MIT"
   :depends-on ((:version "ui-protocol" "0.8.0")
                (:version "optimize-protocol" "0.4.0")
                (:version "optimize-protocol/acceptance" "0.4.0")
+               ;; acceptance runs on STACK-LOGIC:*LOGIC-BACKEND*; loading this sets it
+               (:version "logic-backend-datalog" "0.8.1")
                (:version "optimize-backend-cassowary" "0.1.0"))
   :pathname "src"
   :serial t
