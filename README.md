@@ -83,14 +83,61 @@ coordinates, on whole units:
 ```
 
 `layout-tree-follow` takes the next tree of boxes; what did not change is not measured or solved
-again. A box with `:scroll` lays its content out at its natural size (`layout-tree-scroll`,
-`layout-tree-extent`). A container that cannot hold signals `layout-tree-infeasible` with its path;
-the tree keeps its last rectangles.
+again. A box with `:scroll` lays its content out at its natural size: `layout-tree-scroll` moves it,
+`layout-tree-offset` answers where it is and `layout-tree-extent` how large the content is.
 
-When space runs out, preferred sizes give way first, then natural ones, and among equals the last key
-first. A shortage is summed over the keys that share a size, so in a form whose labels and fields all
-have natural widths the labels can give way before the fields: give the fields preferred widths
-(`:flexible :width`), or the labels a minimum.
+**Reading a tree.** `layout-tree-rectangle` answers `(LEFT TOP WIDTH HEIGHT)` of the box at one path,
+`layout-tree-status` the last update's status, and `layout-tree-report` its report and the path of the
+container when it could not hold. For one layout with a `:natural` size, `layout-result-size` answers
+the size of a result and `layout-session-size` that of a session.
+
+**Keys.** A child without a key has a positional one: `(SYMBOL INTEGER)`, such as ui-protocol's
+`(text 0)`, is a key like any other. `box-keys` answers the keys that boxes have as siblings, for the
+constraints and for paths:
+
+```lisp
+(box-keys (list (box "a") (box nil)))   ; => ("a" (BOX 1))
+```
+
+**Whole pixels.** With `:grid` (default 1) every edge is a multiple of it, in window coordinates, so
+boxes that touch still touch. Give the reciprocal of the device's scale factor: `:grid 4/5` at 125
+percent, `:grid 2/3` at 150 percent, NIL for exact rationals. The window above, 120 wide:
+
+```lisp
+(let ((tree (make-layout-tree *window* :width 120 :height 300 :measure #'measure :grid 4/5)))
+  (update-layout-tree tree)
+  (layout-tree-rectangle tree '("window" "card")))
+;; => (52/5 52/5 100 352/5), which is (13 13 125 88) in pixels
+```
+
+What a box reports to its container is rounded up to the grid. A container with a maximum in it, such
+as padding around an icon, may not be able to grow by that fraction: it then reports its exact size,
+and its edges are still whole pixels. A stated size is always rounded up, so beside a box of the same
+size that may not grow, or in a window without a pixel to spare, it can fail at a scale where 100
+percent holds. Paddings, gaps and fixed sizes that are multiples of the grid avoid it.
+
+**A tree that cannot hold.** `update-layout-tree` signals `layout-tree-infeasible`; its
+`layout-tree-infeasible-path` names the container. The tree keeps its last rectangles. The restart
+`continue` returns NIL and `:infeasible`; `remove-constraints` takes a list of names (or positions, for
+constraints without a name), removes them from that container and updates again:
+
+```lisp
+(handler-bind ((layout-tree-infeasible #'continue))
+  (update-layout-tree *tree*))
+```
+
+**When space runs out**, preferred sizes give way first, then natural ones, and among equals the last
+key first. A shortage is summed over the keys that share a size, and constraints do not know the
+sizes of the contents, so three functions cannot always keep that order. State what must hold:
+
+- `form-constraints`: labels give way before fields of the same kind. A `:measured` label is
+  preferred, so it wraps before a `:flexible :width` field shrinks. Give the label a `:min-width` in its
+  `:content`; for natural labels, preferred fields do as well.
+- `tabs-constraints`: a single tab gives way before a pane of natural height. Make the pane
+  `:flexible :height`.
+- `grid-constraints`: a row in which fewer cells have a height gives way before a later row with more.
+  Give a cell of the row that must hold a `:min-height`.
+
 ## Tests
 
 ```sh

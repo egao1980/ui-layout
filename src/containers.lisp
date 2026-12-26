@@ -149,7 +149,9 @@ them, inside PADDING. Across they are at ALIGN: :stretch, :start, :center or
                                 (name 'grid))
   "KEYS row by row in COLUMNS equal columns that share the width, however many
 keys there are, GAP between columns and ROW-GAP between rows, inside PADDING. A
-row is as high as its highest cell, and its cells are stretched to it."
+row is as high as its highest cell, and its cells are stretched to it. In a
+shortage a row in which fewer cells have a height gives way before a later row
+with more; a minimum height on a cell holds its row."
   (check-keys keys)
   (check-name name)
   (unless (typep columns '(integer 1))
@@ -209,7 +211,8 @@ the rest."
 (defun tabs-constraints (tabs pane &key (gap 0) (tab-gap 0) (padding 0) (name 'tabs))
   "TABS, a list of keys, left to right with TAB-GAP between them, all as high as
 the highest, and PANE, a key, GAP below them to the end, inside PADDING. No
-tabs: the pane alone."
+tabs: the pane alone. A single tab gives way before a pane of natural height;
+give the pane a preferred one."
   (check-keys tabs)
   (let ((tab-gap (check-gap tab-gap)))
     (if (null tabs)
@@ -233,9 +236,9 @@ tabs: the pane alone."
   "ROWS below each other, each (LABEL FIELD), (NIL FIELD) with the field in the
 field column, or (KEY) across both columns. The label column is as wide as its
 widest label and no wider; the fields share what is left; a row's cells are
-equally high. Labels and fields that both have natural widths: in a shortage
-the labels give way first, unless more labels than fields resist. Give the
-fields preferred widths, or the labels a minimum."
+equally high. In a shortage labels give way before fields of the same kind,
+both natural or both preferred, unless more labels than fields resist: these
+constraints do not know the sizes. A minimum width on a label holds it."
   (check-name name)
   (unless (proper-list-p rows)
     (refuse rows :row))
