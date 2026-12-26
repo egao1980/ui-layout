@@ -27,6 +27,8 @@
            :documentation "((ATTRIBUTE SUBJECT VALUE STRENGTH) ...), first suggested first.")
    (rectangles :initform '() :accessor session-rectangles
                :documentation "The rectangles of the last feasible update.")
+   (size :initform nil :accessor session-size
+         :documentation "(WIDTH HEIGHT) of the container after that update.")
    (status :initform nil :accessor session-status :reader layout-session-status
            :documentation "The status of the last update; NIL before the first.")
    (report :initform nil :accessor session-report :reader layout-session-report
@@ -56,6 +58,11 @@ order first suggested. A fresh tree."
   "The rectangles of SESSION's last feasible update, ((KEY LEFT TOP WIDTH
 HEIGHT) ...) in child order. A fresh list."
   (mapcar #'copy-list (session-rectangles session)))
+
+(defun layout-session-size (session)
+  "(WIDTH HEIGHT) of the container after SESSION's last feasible update, NIL
+before the first. A fresh list."
+  (copy-list (session-size session)))
 
 ;;; ---- bringing the solver's session to another layout ----
 
@@ -256,12 +263,14 @@ The answer shares nothing with OLD and NEW."
           collect (list key (copy-list before) (copy-list after))))
 
 (defun settle (session)
-  "Take the solver's values as SESSION's rectangles. -> the delta"
+  "Take the solver's values as SESSION's rectangles and size. -> the delta"
   (let* ((layout (session-layout session))
          (values (optimize-protocol:session-values (session-solver session)))
-         (new (layout-rectangles layout (lambda (variable) (cdr (assoc variable values)))))
+         (value (lambda (variable) (cdr (assoc variable values))))
+         (new (layout-rectangles layout value))
          (delta (rectangle-delta layout (session-rectangles session) new)))
-    (setf (session-rectangles session) new
+    (setf (session-size session) (container-size value)
+          (session-rectangles session) new
           (session-report session) nil)
     delta))
 

@@ -32,6 +32,14 @@ child one of whose variables has no value has no rectangle."
         when (every #'realp numbers)
           collect (cons key (mapcar #'rational numbers))))
 
+(defun container-size (value)
+  "(WIDTH HEIGHT) of the container, the numbers read with RATIONAL from VALUE,
+a function of a variable; NIL when one has no value."
+  (let ((numbers (loop for attribute in '(width height)
+                       collect (funcall value (layout-variable attribute :self)))))
+    (when (every #'realp numbers)
+      (mapcar #'rational numbers))))
+
 (defun pixel-rectangles (rectangles &key (grid 1))
   "RECTANGLES on a grid: each edge is rounded to the nearest multiple of GRID
 with CL:ROUND, and the width and height are the differences, so neighbours
@@ -52,15 +60,18 @@ that touched still touch."
   "Acceptance criteria for an answer to LAYOUT, as data: optimize-protocol's
 default criteria and the fact (:accuracy-limit L), L = GRID / (2 max(1, width,
 height)). An answer is too coarse when its stated relative accuracy, over the
-container's extent, could move an edge by half a grid step."
+container's extent, could move an edge by half a grid step. A :NATURAL size
+counts as 0."
   (check-type layout layout)
   (unless (and (realp grid) (plusp grid))
     (refuse grid :size))
-  (optimize-protocol/acceptance:extend-criteria
-   optimize-protocol/acceptance:*default-criteria*
-   :facts (list (list :accuracy-limit
-                      (/ (rational grid)
-                         (* 2 (max 1 (layout-width layout) (layout-height layout))))))))
+  (flet ((extent (size) (if (eq size :natural) 0 size)))
+    (optimize-protocol/acceptance:extend-criteria
+     optimize-protocol/acceptance:*default-criteria*
+     :facts (list (list :accuracy-limit
+                        (/ (rational grid)
+                           (* 2 (max 1 (extent (layout-width layout))
+                                     (extent (layout-height layout))))))))))
 
 ;;; ---- the result ----
 
@@ -73,6 +84,8 @@ container's extent, could move an edge by half a grid step."
               :documentation "The acceptance judgement; NIL when infeasible.")
    (report :initarg :report :initform nil :reader layout-result-report
            :documentation "The report when infeasible, else NIL.")
+   (size :initarg :size :initform nil :reader result-size
+         :documentation "(WIDTH HEIGHT) of the container; NIL when infeasible.")
    (rectangles :initarg :rectangles :initform nil :reader layout-result-rectangles
                :documentation "((KEY LEFT TOP WIDTH HEIGHT) ...) in child order,
 relative to the container; NIL when infeasible."))
@@ -90,6 +103,11 @@ relative to the container; NIL when infeasible."))
   "(LEFT TOP WIDTH HEIGHT) of the child KEY in RESULT, or NIL."
   (rest (assoc key (layout-result-rectangles result) :test #'equal)))
 
+(defun layout-result-size (result)
+  "(WIDTH HEIGHT) of the container in RESULT, or NIL when it is infeasible.
+A fresh list."
+  (copy-list (result-size result)))
+
 (defun layout-result-accepted-p (result)
   "True when RESULT's answer was judged and accepted."
   (let ((judgement (layout-result-judgement result)))
@@ -97,12 +115,11 @@ relative to the container; NIL when infeasible."))
          (optimize-protocol/acceptance:judgement-accepted-p judgement))))
 
 (defun solved-result (layout solution judgement)
-  (make-instance 'layout-result
-                 :layout layout :solution solution :judgement judgement
-                 :rectangles (layout-rectangles
-                              layout
-                              (lambda (variable)
-                                (optimize-protocol:solution-value solution variable)))))
+  (flet ((value (variable) (optimize-protocol:solution-value solution variable)))
+    (make-instance 'layout-result
+                   :layout layout :solution solution :judgement judgement
+                   :size (container-size #'value)
+                   :rectangles (layout-rectangles layout #'value))))
 
 ;;; ---- solving ----
 

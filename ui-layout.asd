@@ -1,5 +1,5 @@
 (defsystem "ui-layout"
-  :version "0.1.0"
+  :version "0.2.0"
   :description "Layout constraints for ui-protocol, solved through optimize-protocol"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -17,11 +17,14 @@
                (:file "solve")
                (:file "session")
                (:file "node")
-               (:file "facts"))
+               (:file "facts")
+               (:file "containers")
+               (:file "box")
+               (:file "tree"))
   :in-order-to ((test-op (test-op "ui-layout/tests"))))
 
 (defsystem "ui-layout/headless"
-  :version "0.1.0"
+  :version "0.2.0"
   :description "Layouts of a headless ui-protocol run, solved: rectangles and cores in tests"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -35,7 +38,7 @@
                (:file "headless")))
 
 (defsystem "ui-layout/gallery"
-  :version "0.1.0"
+  :version "0.2.0"
   :description "Programs that use the constrained container, with scripts and checks"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -46,7 +49,7 @@
                (:file "gallery")))
 
 (defsystem "ui-layout/tests"
-  :version "0.1.0"
+  :version "0.2.0"
   :description "The UY contract: Rove tests of ui-layout"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -71,7 +74,15 @@
                (:file "acceptance-test")
                (:file "headless-test")
                (:file "gallery-test")
-               (:file "review-test"))
+               (:file "review-test")
+               (:file "tree-support")
+               (:file "natural-test")
+               (:file "containers-test")
+               (:file "tree-test")
+               (:file "nesting-test")
+               (:file "scroll-test")
+               (:file "tree-update-test")
+               (:file "tree-review-test"))
   :perform (test-op (o c)
                     (unless (symbol-call :rove :run c)
                       (error "tests failed for ~A" (component-name c)))))

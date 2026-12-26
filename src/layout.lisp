@@ -37,23 +37,29 @@
     (:max-width :max-width <= width)
     (:resist-width :natural-width >= width :strength :strong)
     (:hug-width :natural-width <= width :strength :weak)
+    (:prefer-width :preferred-width >= width :strength :medium)
+    (:ease-width :preferred-width <= width :strength (:weak 1/1000))
     (:min-height :min-height >= height)
     (:max-height :max-height <= height)
     (:resist-height :natural-height >= height :strength :strong)
-    (:hug-height :natural-height <= height :strength :weak))
+    (:hug-height :natural-height <= height :strength :weak)
+    (:prefer-height :preferred-height >= height :strength :medium)
+    (:ease-height :preferred-height <= height :strength (:weak 1/1000)))
   "The rows a child's content sizes give, in the problem's order: the kind of
 the row's id, the size it reads, the relation, the attribute, and the row's
 options. A minimum and a maximum are required; a natural size is resisted
-at :strong and hugged at :weak.")
+at :strong and hugged at :weak; a preferred size gives way before a natural
+one and takes what is left over before a natural one does.")
 
 (defparameter +content-sizes+
-  '(:natural-width :min-width :max-width :natural-height :min-height :max-height)
+  '(:natural-width :preferred-width :min-width :max-width
+    :natural-height :preferred-height :min-height :max-height)
   "The sizes a content entry may state.")
 
 (defun layout-content-id (kind subject)
   "The id of the content row KIND of SUBJECT: a symbol named TEXT.kind in
 ui-layout/variables. KIND is one of :min-width :max-width :resist-width
-:hug-width :min-height :max-height :resist-height :hug-height."
+:hug-width :prefer-width :ease-width and the same six for the height."
   (unless (assoc kind +content-rows+)
     (refuse kind :content))
   (unless (subject-p subject)
@@ -95,13 +101,18 @@ SUBJECTS' is refused."
   (map-terms (lambda (term) (term-expansion (check-term term subjects))) relation))
 
 (defun container-rows (width height)
+  "The rows of the container's place and size. A :NATURAL size is a wish to be
+small that is weaker than any a program writes without a weight."
   (loop for (id attribute value) in `((:container-left left 0)
                                       (:container-top top 0)
                                       (:container-width width ,width)
                                       (:container-height height ,height))
-        collect (make-row id :container
-                          `(= (,attribute :self) ,value)
-                          `(= ,(layout-variable attribute :self) ,value))))
+        for variable = (layout-variable attribute :self)
+        collect (if (eq value :natural)
+                    (make-row id :container `(<= (,attribute :self) 0) `(<= ,variable 0)
+                              '(:strength (:weak 1/1000)))
+                    (make-row id :container `(= (,attribute :self) ,value)
+                              `(= ,variable ,value)))))
 
 (defun constraint-row (constraint position subjects)
   "The row of CONSTRAINT at POSITION of a layout's list, checked."
@@ -134,7 +145,8 @@ SUBJECTS' is refused."
 
 (defun check-content (content children)
   "CONTENT when it is a list of (KEY . plist), one entry per child at most,
-the plist over the content sizes with non-negative reals; else refused."
+the plist over the content sizes with non-negative reals, natural or
+preferred in one direction but not both; else refused."
   (unless (proper-list-p content)
     (refuse content :content))
   (let ((keys '()))
@@ -153,7 +165,10 @@ the plist over the content sizes with non-negative reals; else refused."
                             (realp value)
                             (not (minusp value)))
                  (refuse entry :content))
-               (push size sizes)))))
+               (push size sizes)
+            finally (when (or (subsetp '(:natural-width :preferred-width) sizes)
+                              (subsetp '(:natural-height :preferred-height) sizes))
+                      (refuse entry :content))))))
 
 (defun content-rows (content children)
   "The rows of checked CONTENT: children in child order, each child's rows
@@ -185,10 +200,10 @@ variables, under the ids optimize-protocol gives them in a core."
              :documentation "The children's keys, in order.")
    (constraints :initarg :constraints :reader layout-constraints
                 :documentation "The constraints, as given.")
-   (width :initarg :width :reader layout-width :type (rational 0)
-          :documentation "The container's width, a rational.")
-   (height :initarg :height :reader layout-height :type (rational 0)
-           :documentation "The container's height, a rational.")
+   (width :initarg :width :reader layout-width :type (or (rational 0) (eql :natural))
+          :documentation "The container's width, a rational or :NATURAL.")
+   (height :initarg :height :reader layout-height :type (or (rational 0) (eql :natural))
+           :documentation "The container's height, a rational or :NATURAL.")
    (content :initarg :content :reader layout-content
             :documentation "The content sizes, ((KEY . plist) ...), as given.")
    (violation :initarg :violation :reader layout-violation
@@ -229,6 +244,10 @@ Immutable: LAYOUT-WITH answers another layout."))
     (refuse size :size))
   (rational size))
 
+(defun check-container-size (size)
+  "SIZE when it is :NATURAL, else as CHECK-SIZE has it."
+  (if (eq size :natural) size (check-size size)))
+
 (defun variable-forms (subjects)
   "The :variables of the problem: per subject LEFT TOP (WIDTH :lower 0)
 (HEIGHT :lower 0)."
@@ -245,13 +264,14 @@ Immutable: LAYOUT-WITH answers another layout."))
 
 (defun make-layout (&key children constraints width height content violation)
   "A layout: CHILDREN the keys in order, CONSTRAINTS in the grammar, WIDTH and
-HEIGHT the container's size, CONTENT the content sizes ((KEY . plist) ...),
-VIOLATION optimize-protocol's. Signals LAYOUT-SYNTAX-ERROR for what the
-grammar refuses; what is left is optimize-protocol's to judge, here."
+HEIGHT the container's size, each a real or :NATURAL (as small as the contents
+allow), CONTENT the content sizes ((KEY . plist) ...), VIOLATION
+optimize-protocol's. Signals LAYOUT-SYNTAX-ERROR for what the grammar refuses;
+what is left is optimize-protocol's to judge, here."
   (let* ((children (check-children children))
          (subjects (cons :self children))
-         (width (check-size width))
-         (height (check-size height))
+         (width (check-container-size width))
+         (height (check-container-size height))
          (rows (append (container-rows width height)
                        (constraint-rows constraints subjects)
                        (content-rows (check-content content children) children))))
@@ -291,12 +311,16 @@ LAYOUT was given, so changing it changes neither."
 the problem, then the bounds of the variables."
   (append (layout-rows layout) (bound-rows (layout-subjects layout))))
 
-(defun layout-without (layout names)
-  "LAYOUT without the constraints whose id (a name, or the position of a bare
+(defun constraints-without (constraints names)
+  "CONSTRAINTS without those whose id (a name, or the position of a bare
 relation) is among NAMES. Other ids are ignored."
   (check-type names list)
+  (loop for constraint in constraints
+        for position from 0
+        unless (member (constraint-id constraint position) names)
+          collect constraint))
+
+(defun layout-without (layout names)
+  "LAYOUT without the constraints whose id is among NAMES."
   (layout-with layout
-               :constraints (loop for constraint in (layout-constraints layout)
-                                  for position from 0
-                                  unless (member (constraint-id constraint position) names)
-                                    collect constraint)))
+               :constraints (constraints-without (layout-constraints layout) names)))
