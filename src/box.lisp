@@ -54,7 +54,10 @@ the box reports a preferred size, not a natural one. In a SCROLL direction
   (make-instance 'box :key key :children children :constraints constraints
                  ;; what a layout refuses is refused here, not in an update
                       :rulesets (when (or children constraints)
-                                  (check-constraints constraints (box-keys children)))
+                                  (check-constraints constraints (box-keys children)
+                                                     (and scroll
+                                                          (list (and (member scroll '(:horizontal :both)) 0)
+                                                                (and (member scroll '(:vertical :both)) 0)))))
                       :content content :measured measured
                       :flexible flexible :scroll scroll))
 

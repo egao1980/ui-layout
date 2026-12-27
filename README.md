@@ -90,6 +90,22 @@ capability `:ranges`, which the default one has; on any other backend every new 
 A box with `:scroll` lays its content out at its natural size: `layout-tree-scroll` moves it,
 `layout-tree-offset` answers where it is and `layout-tree-extent` how large the content is.
 
+**What a pane shows (0.6.0).** In the constraints of a box with `:scroll`, `:self` is the content and
+`:viewport` what the pane shows of it: `(height :viewport)` and `(width :viewport)`. So the content can be at
+least as high as the pane, in one layout:
+
+```lisp
+(box "pane" :scroll :vertical
+            :children (list (box "column" :content '(:natural-width 60 :natural-height 50)))
+            :constraints (append (stack-constraints '("column"))
+                                 '((>= (height "column") (height :viewport)))))
+```
+
+It cannot chase itself: the pane reports to its container what it would need with the smallest viewport its
+constraints allow, the container gives it a size, and the content is laid out in that. Nothing in the pane
+changes its viewport. A required constraint that the viewport is too small for is reported, with
+`:viewport-height`. Elsewhere `:viewport` is no subject, and a child with that key stays the child.
+
 **Speed.** Medians of alternating runs on a busy machine, SBCL 2.6.11 on Windows; 50 rows of three
 things of 20 by 20, packed to the left, in a column:
 
