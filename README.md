@@ -6,7 +6,7 @@ Layout constraints for [ui-protocol](https://github.com/egao1980/ui-protocol), s
 
 The contract is the "UY contract" and "UY2 contract" sections of
 [`docs/capabilities/ui.md`](https://github.com/egao1980/cl-stack/blob/main/docs/capabilities/ui.md)
-in egao1980/cl-stack, and the Rove tests in `tests/`. **Status: implemented (0.2.0).** The three systems
+in egao1980/cl-stack, and the Rove tests in `tests/`. **Status: implemented.** The three systems
 pass the contract's tests.
 
 Constraints are data. A layout is solved exactly, and one that cannot hold is reported, not guessed:
@@ -137,6 +137,18 @@ sizes of the contents, so three functions cannot always keep that order. State w
   `:flexible :height`.
 - `grid-constraints`: a row in which fewer cells have a height gives way before a later row with more.
   Give a cell of the row that must hold a `:min-height`.
+
+## Gallery
+
+`ui-layout/gallery` has two programs that use the `constrained` container, `:workbench` (panels, a wished
+width, a panel that comes and goes) and `:dialog` (content sizes, and a width at which they cannot hold).
+What records or probes the programs of ui-protocol's gallery takes these by the same names:
+`gallery-names`, `gallery-program`, `gallery-script`, `gallery-checks`, `gallery-agent-script`.
+
+A script has one more kind of step than ui-protocol's, `(:view-fact NAME VALUE)`: the display reports a
+size (`ui-set-view-fact`). The checks have two more: `(:rectangles RECTANGLES)`, what
+`ui-layout/headless:headless-rectangles` answers, and `(:infeasible KEY-PATH IDS)`, the core of a container
+that cannot hold.
 
 ## Tests
 

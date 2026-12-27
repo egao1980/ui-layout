@@ -6,4 +6,7 @@
   (:local-nicknames (#:ui #:ui-protocol)
                     (#:layout #:ui-layout))
   (:export #:layout-gallery-names #:layout-gallery-program
-           #:layout-gallery-script #:layout-gallery-checks))
+           #:layout-gallery-script #:layout-gallery-checks
+           ;; the same under the names of ui-protocol/gallery
+           #:gallery-names #:gallery-program #:gallery-script #:gallery-checks
+           #:gallery-agent-script))
