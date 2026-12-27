@@ -231,6 +231,28 @@ made by `layout-rules` stands in a list of constraints; its rules, in the notati
   sends the program the message its `layout-change-message` makes of them; without a method the program takes
   no change. The `:agent-access` policy decides on the action `:constrain`.
 
+## Views that do not solve (0.7.0)
+
+A view behind a wire has no solver. It reports the sizes it measured, and the run answers with rectangles. Each view of a run has its own layout:
+
+```lisp
+(defparameter *layouts*
+  (make-view-layouts run (lambda (view commit rectangles)
+                           (send-to view commit rectangles))))   ; your transport
+
+;; on the UI thread, after the run handled messages and its frames went out
+(update-view-layouts *layouts*)        ; -> the number of views answered
+```
+
+- A view reports the `:width` and `:height` of each outermost `constrained` container, and the content sizes of its children, as view facts named by `layout-fact-name` (over [ui-wire](https://github.com/egao1980/ui-wire): the `facts` message).
+- RECTANGLES is `((HANDLE LEFT TOP WIDTH HEIGHT) …)`: only what is new to that view, relative to the child's own container. `(repeat-view-layouts layouts view)` owes it everything again.
+- A view that says no size is told nothing, and shows a stack.
+- Constraints that cannot hold at one view's sizes leave that view its last rectangles; `(view-layouts-problems layouts view)` says why.
+- Sizes a view makes up reach no other view. Whatever arrived since the last update is one solve; a size is a rational up to 1000000; a view with more than `:max-facts` facts (4096) waits.
+- What a view says of a secret child is not read: the child has `:secret-content`. A secret container stays a stack.
+
+ui-wire has no message for the rectangles yet; the contract and the three ways to carry them are in [ui.md](https://github.com/egao1980/cl-stack/blob/main/docs/capabilities/ui.md).
+
 ## Gallery
 
 `ui-layout/gallery` has two programs that use the `constrained` container, `:workbench` (panels, a wished

@@ -100,4 +100,10 @@
    #:layout-tree-assume
    #:layout-tree-layout
    #:agent-change-constraints
-   #:layout-change-message))
+   #:layout-change-message
+   #:view-layouts
+   #:make-view-layouts
+   #:update-view-layouts
+   #:repeat-view-layouts
+   #:view-layouts-rectangles
+   #:view-layouts-problems))
