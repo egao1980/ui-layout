@@ -65,25 +65,29 @@ child without a key: SYMBOL not NIL and not a keyword, INTEGER not negative."
 
 (defun key-p (object)
   "True when OBJECT can be a child's key: a string, an integer, a symbol that
-is not NIL and not :SELF, or a positional key."
+is not NIL and not :SELF, a positional key or a run key."
   (or (stringp object)
       (integerp object)
       (and (symbolp object) object (not (eq object :self)))
-      (and (consp object) (positional-key-p object))))
+      (and (consp object)
+           (or (positional-key-p object) (ui-protocol:run-key-p object)))))
 
 (defun subject-p (object)
   "True when OBJECT is :SELF or can be a child's key."
   (or (eq object :self) (key-p object)))
 
 (defun subject-text (subject)
-  "The text of SUBJECT in the names of variables and rows."
+  "The text of SUBJECT in the names of variables and rows. A run key's is @NAME,
+as UI-PATH-STRING marks it."
   (etypecase subject
     ((eql :self) "self")
     (string subject)
     (symbol (symbol-name subject))
-    (integer (with-standard-io-syntax (princ-to-string subject)))
-    (cons (with-standard-io-syntax
-              (format nil "~A#~D" (symbol-name (first subject)) (second subject))))))
+    (rational (with-standard-io-syntax (princ-to-string subject)))
+    (cons (if (ui-protocol:run-key-p subject)
+              (format nil "@~A" (subject-text (ui-protocol:run-key-name subject)))
+              (with-standard-io-syntax
+                  (format nil "~A#~D" (symbol-name (first subject)) (second subject)))))))
 
 ;;; ---- terms and relations ----
 

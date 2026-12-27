@@ -112,6 +112,11 @@ constraints and for paths:
 (box-keys (list (box "a") (box nil)))   ; => ("a" (BOX 1))
 ```
 
+So is a run key, `(:run-key NAME)` (0.5.1): `(= (left (:run-key "editor")) 8)`. A node with one can move between a
+`constrained` container and another container and stay the same node, with its caret and its undo. Its text
+in ids and fact names is `@NAME`. As for a positional key, rules get no `(:part KEY)` for it; in a set with
+a parameter, `(width (:run-key ?name))` works.
+
 **Whole pixels.** With `:grid` (default 1) every edge is a multiple of it, in window coordinates, so
 boxes that touch still touch. Give the reciprocal of the device's scale factor: `:grid 4/5` at 125
 percent, `:grid 2/3` at 150 percent, NIL for exact rationals. The window above, 120 wide:
