@@ -21,6 +21,13 @@
   "True when OBJECT is a list that ends in NIL. Layout data is not circular."
   (and (listp object) (null (cdr (last object)))))
 
+(defun fresh (datum)
+  "DATUM copied, its conses and its strings: changing one changes not the other."
+  (typecase datum
+    (cons (cons (fresh (car datum)) (fresh (cdr datum))))
+    (string (copy-seq datum))
+    (t datum)))
+
 ;;; ---- attributes ----
 
 (defparameter +variable-attributes+ '(left top width height)
@@ -90,10 +97,15 @@ for it, left to right. Everything else is kept as written."
                (mapcar (lambda (part) (map-terms function part)) (rest form))))
         (t form)))
 
-(defun check-term (term subjects)
-  "TERM when it has exactly one argument, a member of SUBJECTS; else refused."
+(defun check-term-form (term)
+  "TERM when it has exactly one argument; else refused."
   (unless (and (proper-list-p term) (= 2 (length term)))
     (refuse term :attribute))
+  term)
+
+(defun check-term (term subjects)
+  "TERM when it has exactly one argument, a member of SUBJECTS; else refused."
+  (check-term-form term)
   (unless (member (second term) subjects :test #'equal)
     (refuse term :subject))
   term)
@@ -125,6 +137,23 @@ for it, left to right. Everything else is kept as written."
   "The id of CONSTRAINT at POSITION of a layout's list: its name, or POSITION
 for a bare relation."
   (if (named-constraint-p constraint) (second constraint) position))
+
+(defun constraint-parts (constraint)
+  "-> the name of CONSTRAINT (NIL for a bare relation), its relation and its
+options; refused when it is not of the form of a constraint."
+  (unless (and (consp constraint) (proper-list-p constraint))
+    (refuse constraint :form))
+  (if (named-constraint-p constraint)
+      (destructuring-bind (&optional (name nil name-p) (relation nil relation-p) &rest options)
+          (rest constraint)
+        (unless (and name-p relation-p)
+          (refuse constraint :form))
+        (unless (name-p name)
+          (refuse name :name))
+        (unless (consp relation)
+          (refuse constraint :form))
+        (values name relation options))
+      (values nil constraint '())))
 
 ;;; ---- helpers: constraints as data ----
 

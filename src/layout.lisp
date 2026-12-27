@@ -116,32 +116,22 @@ small that is weaker than any a program writes without a weight."
 
 (defun constraint-row (constraint position subjects)
   "The row of CONSTRAINT at POSITION of a layout's list, checked."
-  (unless (and (consp constraint) (proper-list-p constraint))
-    (refuse constraint :form))
-  (if (named-constraint-p constraint)
-      (destructuring-bind (&optional (name nil name-p) (relation nil relation-p) &rest options)
-          (rest constraint)
-        (unless (and name-p relation-p)
-          (refuse constraint :form))
-        (unless (name-p name)
-          (refuse name :name))
-        (unless (consp relation)
-          (refuse constraint :form))
-        (make-row name :constraint relation (expand-relation relation subjects) options))
-      (make-row position :constraint constraint (expand-relation constraint subjects))))
+  (multiple-value-bind (name relation options) (constraint-parts constraint)
+    (make-row (or name position) :constraint relation (expand-relation relation subjects)
+              options)))
 
-(defun constraint-rows (constraints subjects)
-  (unless (proper-list-p constraints)
-    (refuse constraints :form))
+(defun constraint-rows (decision subjects)
+  "The rows of the constraints that apply by DECISION, in their places."
   (let ((names '()))
-    (loop for constraint in constraints
-          for position from 0
-          for row = (constraint-row constraint position subjects)
-          when (named-constraint-p constraint)
-            do (when (member (row-id row) names)
-                 (refuse (row-id row) :name))
-               (push (row-id row) names)
-          collect row)))
+    (prog1 (loop for (position . constraint) in (decided-constraints decision)
+                 for row = (constraint-row constraint position subjects)
+                 when (named-constraint-p constraint)
+                   do (when (member (row-id row) names)
+                        (refuse (row-id row) :name))
+                      (push (row-id row) names)
+                 collect row)
+      (when (decision-rulesets decision)
+        (check-ids decision)))))
 
 (defun check-content (content children)
   "CONTENT when it is a list of (KEY . plist), one entry per child at most,
@@ -198,8 +188,8 @@ variables, under the ids optimize-protocol gives them in a core."
 (defclass layout ()
   ((children :initarg :children :reader layout-children
              :documentation "The children's keys, in order.")
-   (constraints :initarg :constraints :reader layout-constraints
-                :documentation "The constraints, as given.")
+   (decision :initarg :decision :reader layout-decision
+             :documentation "The constraints and facts, as given, and which apply.")
    (width :initarg :width :reader layout-width :type (or (rational 0) (eql :natural))
           :documentation "The container's width, a rational or :NATURAL.")
    (height :initarg :height :reader layout-height :type (or (rational 0) (eql :natural))
@@ -214,6 +204,20 @@ variables, under the ids optimize-protocol gives them in a core."
             :documentation "The optimize-protocol problem of LAYOUT-PROBLEM."))
   (:documentation "A layout as data: children, constraints, size, content sizes.
 Immutable: LAYOUT-WITH answers another layout."))
+
+(defun layout-constraints (layout)
+  "The constraints of LAYOUT as given, elements of rules included."
+  (decision-constraints (layout-decision layout)))
+
+(defun layout-facts (layout)
+  "The facts LAYOUT was given for its rules, a float as its rational. A fresh list."
+  (fresh (decision-facts (layout-decision layout))))
+
+(defun layout-ruled-constraints (layout)
+  "The constraints the rules of LAYOUT give, ((:constraint ID RELATION [:strength
+S]) ...), in their order in the layout. A fresh list."
+  (fresh (loop for ruling in (decision-rulings (layout-decision layout))
+               append (ruling-constraints ruling))))
 
 (defmethod print-object ((layout layout) stream)
   (print-unreadable-object (layout stream :type t :identity t)
@@ -262,39 +266,97 @@ Immutable: LAYOUT-WITH answers another layout."))
     :constraints ,(mapcar #'row-constraint rows)
     ,@(when violation `(:violation ,violation))))
 
-(defun make-layout (&key children constraints width height content violation)
-  "A layout: CHILDREN the keys in order, CONSTRAINTS in the grammar, WIDTH and
-HEIGHT the container's size, each a real or :NATURAL (as small as the contents
-allow), CONTENT the content sizes ((KEY . plist) ...), VIOLATION
-optimize-protocol's. Signals LAYOUT-SYNTAX-ERROR for what the grammar refuses;
-what is left is optimize-protocol's to judge, here."
-  (let* ((children (check-children children))
-         (subjects (cons :self children))
-         (width (check-container-size width))
-         (height (check-container-size height))
+(defun build-layout (decision children width height content violation)
+  "The layout of checked CHILDREN with the constraints that apply by DECISION."
+  (let* ((subjects (cons :self children))
          (rows (append (container-rows width height)
-                       (constraint-rows constraints subjects)
+                       (constraint-rows decision subjects)
                        (content-rows (check-content content children) children))))
     (make-instance 'layout
-                   :children children :constraints constraints
+                   :children children :decision decision
                    :width width :height height
                    :content content :violation violation
                    :rows rows
                    :problem (apply #'optimize-protocol:make-problem
                                    (problem-plist subjects rows violation)))))
 
+(defun make-layout (&key children constraints width height content violation facts)
+  "A layout: CHILDREN the keys in order, CONSTRAINTS in the grammar, WIDTH and
+HEIGHT the container's size, each a real or :NATURAL (as small as the contents
+allow), CONTENT the content sizes ((KEY . plist) ...), VIOLATION
+optimize-protocol's, FACTS ground facts for the rules among CONSTRAINTS
+(LAYOUT-RULES). Signals LAYOUT-SYNTAX-ERROR for what the grammar refuses; what
+is left is optimize-protocol's and logic-protocol's to judge, here."
+  (let* ((children (check-children children))
+         (width (check-container-size width))
+         (height (check-container-size height)))
+    (build-layout (decide constraints (parse-elements constraints) children
+                          (check-facts facts) (list width height))
+                  children width height content violation)))
+
+(defun check-constraints (constraints children)
+  "Refuse what a layout of CHILDREN refuses of CONSTRAINTS before a size and facts
+are known. -> the rulesets of the elements"
+  (let* ((children (check-children children))
+         (rulesets (parse-elements constraints)))
+    (build-layout (decide constraints rulesets children '() nil) children 0 0 '() nil)
+    rulesets))
+
 (defun layout-with (layout &key (children nil children-p) (constraints nil constraints-p)
                              (width nil width-p) (height nil height-p)
-                             (content nil content-p) (violation nil violation-p))
+                             (content nil content-p) (violation nil violation-p)
+                             (facts nil facts-p))
   "A new layout: LAYOUT with the keys given replaced (a key given as NIL
-replaces), checked as MAKE-LAYOUT checks. LAYOUT is not changed."
+replaces), checked as MAKE-LAYOUT checks. A class of a breakpoint is entered from
+the one LAYOUT is in. The classes of a layout LAYOUT-TREE-LAYOUT answered are the
+window's, until a size is given: that one is the layout's own. LAYOUT is not
+changed."
   (check-type layout layout)
-  (make-layout :children (if children-p children (layout-children layout))
-               :constraints (if constraints-p constraints (layout-constraints layout))
-               :width (if width-p width (layout-width layout))
-               :height (if height-p height (layout-height layout))
-               :content (if content-p content (layout-content layout))
-               :violation (if violation-p violation (layout-violation layout))))
+  (let* ((decision (layout-decision layout))
+         (children (if children-p (check-children children) (layout-children layout)))
+         (width (if width-p (check-container-size width) (layout-width layout)))
+         (height (if height-p (check-container-size height) (layout-height layout)))
+         ;; the classes of a container of a tree are the window's: they stay
+         ;; in a direction in which no size is given
+         (sizes (list (if width-p width (size-in :width (decision-sizes decision)))
+                      (if height-p height (size-in :height (decision-sizes decision))))))
+    (multiple-value-bind (constraints rulesets)
+        (if constraints-p
+            (values constraints (parse-elements constraints))
+            (values (decision-constraints decision) (decision-rulesets decision)))
+      (build-layout (decide constraints rulesets children
+                            (if facts-p (check-facts facts) (decision-facts decision))
+                            sizes
+                            :before (decision-classes decision)
+                            :pool (decision-rulings decision))
+                    children width height
+                    (if content-p content (layout-content layout))
+                    (if violation-p violation (layout-violation layout))))))
+
+(defun layout-settled (layout before)
+  "LAYOUT with its classes entered from those of the layout BEFORE; LAYOUT itself
+when they are the same."
+  (let* ((own (layout-decision layout))
+         (last (layout-decision before))
+         (decision (decide (decision-constraints own) (decision-rulesets own)
+                           (layout-children layout) (decision-facts own)
+                           (decision-sizes own)
+                           :before (append (decision-classes last) (decision-classes own))
+                           :pool (append (decision-rulings own) (decision-rulings last)))))
+    (if (equal (decision-classes decision) (decision-classes own))
+        layout
+        (build-layout decision (layout-children layout)
+                      (layout-width layout) (layout-height layout)
+                      (layout-content layout) (layout-violation layout)))))
+
+(defun layout-deciding (layout decision)
+  "LAYOUT with DECISION, which has the same key as its own: other facts or rules
+give the same constraints, so the rows and the problem are the same."
+  (make-instance 'layout
+                 :children (layout-children layout) :decision decision
+                 :width (layout-width layout) :height (layout-height layout)
+                 :content (layout-content layout) :violation (layout-violation layout)
+                 :rows (layout-rows layout) :problem (layout-solver-problem layout)))
 
 (defun layout-problem (layout)
   "The plist OPTIMIZE-PROTOCOL:MAKE-PROBLEM takes for LAYOUT, a pure function
@@ -311,16 +373,34 @@ LAYOUT was given, so changing it changes neither."
 the problem, then the bounds of the variables."
   (append (layout-rows layout) (bound-rows (layout-subjects layout))))
 
-(defun constraints-without (constraints names)
-  "CONSTRAINTS without those whose id (a name, or the position of a bare
-relation) is among NAMES. Other ids are ignored."
-  (check-type names list)
-  (loop for constraint in constraints
-        for position from 0
-        unless (member (constraint-id constraint position) names)
-          collect constraint))
-
 (defun layout-without (layout names)
   "LAYOUT without the constraints whose id is among NAMES."
   (layout-with layout
-               :constraints (constraints-without (layout-constraints layout) names)))
+               :constraints (constraints-without (layout-decision layout) names)))
+
+(defun layout-why (layout what)
+  "Why the constraint WHAT, an id, or the set WHAT, (:apply SET ARGUMENT ...),
+applies in LAYOUT or does not: a fresh plist (:id WHAT :status STATUS ...).
+
+:STATED: it is written in the layout itself. :APPLIES: :set (SET ARGUMENT ...)
+:rules FORMS :facts FACTS :absent FACTS, the rules of the proof, the facts it rests
+on and those whose absence it needed. :ABSENT: :set and :reasons ((FORM LITERAL)
+...), for each rule of the set the literal that does not hold. :EXCEPTED: :set.
+What LAYOUT does not know is refused (:name)."
+  (check-type layout layout)
+  (fresh (why (layout-decision layout) what)))
+
+(defun layout-why-text (layout what)
+  "LAYOUT-WHY as text for a person and an agent. No newline at the end."
+  (let ((why (layout-why layout what)))
+    (with-output-to-string (stream)
+      (write-datum what stream)
+      (ecase (getf why :status)
+        (:stated (write-string " is stated in the layout" stream))
+        (:excepted (write-string " is excepted" stream))
+        (:applies (write-string " applies" stream)
+                  (write-grounds why 2 stream))
+        (:absent (write-string " does not apply" stream)
+                 (loop for (rule literal) in (getf why :reasons)
+                       do (write-datum-lines "rule" (list rule) 2 stream)
+                          (write-datum-lines "fails at" (list literal) 2 stream)))))))

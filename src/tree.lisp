@@ -33,6 +33,8 @@
           :documentation "The window's width, a rational or :NATURAL.")
    (height :initarg :height :accessor tree-height
            :documentation "The window's height, a rational or :NATURAL.")
+   (facts :initarg :facts :accessor tree-facts
+          :documentation "The facts the rules of every box read.")
    (measure :initarg :measure :reader tree-measure
             :documentation "The measurer (DATUM WIDTH) -> width, height; or NIL.")
    (grid :initarg :grid :reader tree-grid
@@ -47,6 +49,9 @@
            :documentation "The report of the last update when it was infeasible.")
    (report-path :initform nil :accessor tree-report-path
                 :documentation "The path of the container REPORT is about.")
+   (classes :initform '() :accessor tree-classes
+            :documentation "The classes of the window in the last feasible update,
+of every breakpoints in the tree.")
    (last :initform nil :accessor tree-last
          :documentation "The root record of the last feasible update, or NIL.")
    (unfinished :initform nil :accessor tree-unfinished
@@ -68,30 +73,53 @@ finish, kept for its answers, or NIL."))
                   (refuse (box-measured box) :measure)))
               box)))
 
+(defun check-window (box width height)
+  "Refuse a :NATURAL WIDTH or HEIGHT for which BOX or a box below it has
+breakpoints: rules read the window, wherever they stand."
+  (some-box (lambda (box)
+              (check-classed-sizes (box-rulesets box) (list width height))
+              nil)
+            box))
+
 (defun make-layout-tree (box &key (width :natural) (height :natural) measure (grid 1)
-                               (backend *layout-backend*))
+                               (backend *layout-backend*) facts)
   "A tree of BOX in a window of WIDTH by HEIGHT, each a non-negative real or
 :NATURAL. MEASURE is the measurer, a function (DATUM WIDTH) -> width, height,
 WIDTH NIL for no bound. Every number of a rectangle is a multiple of GRID; NIL:
-exact. It does not solve: UPDATE-LAYOUT-TREE does."
+exact. FACTS are ground facts for the rules of every box, which read the classes
+of the window. It does not solve: UPDATE-LAYOUT-TREE does."
   (check-type box box)
   (check-type measure (or function symbol))
   (unless (or (null grid) (and (realp grid) (plusp grid)))
     (refuse grid :size))
   (check-measurable box measure)
-  (make-instance 'layout-tree :box box
-                              :width (check-container-size width)
-                              :height (check-container-size height)
-                              :measure measure :grid (and grid (rational grid))
-                              :backend backend))
+  (let ((width (check-container-size width))
+        (height (check-container-size height)))
+    (check-window box width height)
+    (make-instance 'layout-tree :box box
+                                :width width
+                                :height height
+                                :facts (check-facts facts)
+                                :measure measure :grid (and grid (rational grid))
+                                :backend backend)))
 
 (defun layout-tree-resize (tree width height)
   "The window's size from the next update on. -> T"
   (let ((width (check-container-size width))
         (height (check-container-size height)))
+    (check-window (tree-box tree) width height)
     (setf (tree-width tree) width
           (tree-height tree) height)
     t))
+
+(defun layout-tree-facts (tree)
+  "The facts the rules of TREE's boxes read beside their own. A fresh list."
+  (fresh (tree-facts tree)))
+
+(defun layout-tree-assume (tree facts)
+  "FACTS take the place of TREE's facts from the next update on. -> T"
+  (setf (tree-facts tree) (check-facts facts))
+  t)
 
 (defun scrolling-box (tree path)
   "The scrolling box of TREE at PATH, or NIL."
@@ -103,6 +131,7 @@ exact. It does not solve: UPDATE-LAYOUT-TREE does."
 not scroll in BOX is dropped. -> T"
   (check-type box box)
   (check-measurable box (tree-measure tree))
+  (check-window box (tree-width tree) (tree-height tree))
   (setf (tree-box tree) box
         (tree-offsets tree) (remove-if-not (lambda (offset)
                                              (scrolling-box tree (first offset)))
@@ -151,7 +180,7 @@ at one place stay at one place."
 
 ;;; ---- records ----
 
-(defstruct (record (:constructor make-record (tree box path children sources))
+(defstruct (record (:constructor make-record (tree box path children sources decision))
                    (:copier nil)
                    (:predicate nil))
   "What one update finds out about BOX at PATH."
@@ -160,8 +189,10 @@ at one place stay at one place."
   (path nil :read-only t)
   (children nil :read-only t)           ; records, in order
   sources   ; the records of this path before: last, unfinished; each may be NIL
+  (decision nil :read-only t)           ; which constraints apply; NIL for a leaf
   (answers '())                         ; ((QUESTION . ANSWER) ...), for the next update
   (known '())                           ; what is worked out from them, for this one
+  (placed nil)                          ; (WIDTH HEIGHT CONTENTS) its children are placed in
   rectangle                             ; in window coordinates, on the grid
   extent)                               ; of what a scrolling box holds
 
@@ -181,6 +212,16 @@ at one place stay at one place."
             there
             (find-if #'named-p (record-children record)))))))
 
+(defun box-decision (tree box sources)
+  "Which constraints of BOX apply in TREE as it stands: its rules read the window
+and the facts of TREE. What the records SOURCES found out is not asked again."
+  (decide (box-constraints box) (box-rulesets box) (box-keys (box-children box))
+          (tree-facts tree) (list (tree-width tree) (tree-height tree))
+          :before (tree-classes tree)
+          :pool (loop for source in sources
+                      for decision = (and source (record-decision source))
+                      when decision append (decision-rulings decision))))
+
 (defun box-record (tree box path sources)
   "The record of BOX at PATH, with the records of the boxes below it."
   (make-record tree box path
@@ -190,7 +231,8 @@ at one place stay at one place."
                      collect (box-record tree child (append path (list key))
                                          (loop for source in sources
                                                collect (child-record source key position))))
-               sources))
+               sources
+               (and (box-container-p box) (box-decision tree box sources))))
 
 (defun root-record (tree)
   (let ((path (box-keys (list (tree-box tree)))))
@@ -334,9 +376,9 @@ HEIGHT) . RECTANGLES) or (:infeasible LAYOUT PROBLEM), and how it moves with
 WIDTH where the backend tells. Any other status ends the update: it is thrown to
 the tree, with NIL before it."
   (let* ((tree (record-tree record))
-         (layout (make-layout :children (mapcar #'first contents)
-                              :constraints (box-constraints (record-box record))
-                              :width width :height height :content contents))
+         (layout (build-layout (record-decision record) (mapcar #'first contents)
+                               (check-container-size width) (check-container-size height)
+                               contents nil))
          (problem (case question
                     (:least-width (required-problem layout :container-width))
                     (:least-height (required-problem layout :container-height))
@@ -372,8 +414,9 @@ the tree, with NIL before it."
 
 (defun try (record question width height contents)
   "The content of SOLVE-CONTENT's answer, solved only when something it depends
-on is new, and not for a width at which an answer kept is known to hold."
-  (let ((asked (list question (box-constraints (record-box record))
+on is new, and not for a width at which an answer kept is known to hold. Of the
+rules it depends on the constraints that apply, not on why they do."
+  (let ((asked (list question (decision-key (record-decision record))
                      width height contents)))
     (answer-content
      (remembered record asked
@@ -383,15 +426,17 @@ on is new, and not for a width at which an answer kept is known to hold."
 
 (defun ask (record question width height contents)
   "The answer of TRY. A layout that cannot hold ends the update: it throws to the
-tree NIL, the status, the report and the path."
+tree NIL, the status, the report and the path. The answer may be an earlier
+update's; the report is about the rules and facts of this one."
   (let ((answer (try record question width height contents))
         (tree (record-tree record)))
     (if (eq :infeasible (first answer))
         (destructuring-bind (status layout problem) answer
           (throw tree (values nil status
-                              (make-report layout (values (optimize-protocol:infeasible-core
-                                                           problem
-                                                           :backend (tree-backend tree))))
+                              (make-report (layout-deciding layout (record-decision record))
+                                           (values (optimize-protocol:infeasible-core
+                                                    problem
+                                                    :backend (tree-backend tree))))
                               (record-path record))))
         answer)))
 
@@ -590,14 +635,15 @@ again for that."
              (down-p (box-scrolls-p box :height))
              (measured-width (content-width record measured-width))
              (width (if across-p measured-width width))
-             (height (if down-p (natural-content-height record measured-width) height)))
+             (height (if down-p (natural-content-height record measured-width) height))
+             (contents (all-contents record measured-width)))
+        (setf (record-placed record) (list width height contents))
         (destructuring-bind (&optional (x 0) (y 0))
             (rest (assoc (record-path record) (tree-offsets tree) :test #'equal))
           (loop for child in (record-children record)
                 for child-measured-width in (child-widths record measured-width)
                 for (nil child-left child-top child-width child-height)
-                  in (cddr (ask record :places width height
-                                (all-contents record measured-width)))
+                  in (cddr (ask record :places width height contents))
                 do (place child (- (+ left child-left) x) (- (+ top child-top) y)
                           child-width child-height child-measured-width)))
         (when (box-scroll box)
@@ -635,7 +681,8 @@ is not changed, also when the measurer signals."
 
 (defun commit (tree root)
   "Make ROOT, laid out, the last layout of TREE. -> the delta"
-  (let ((delta '()))
+  (let ((delta '())
+        (classes '()))
     (map-records (lambda (record)
                    (let* ((source (first (record-sources record)))
                           (old (and source (record-rectangle source)))
@@ -643,10 +690,14 @@ is not changed, also when the measurer signals."
                      (unless (equal old new)
                        (push (list (copy-tree (record-path record))
                                    (copy-list old) (copy-list new))
-                             delta))))
+                             delta))
+                     (when (record-decision record)
+                       (dolist (class (decision-classes (record-decision record)))
+                         (pushnew class classes :test #'equal)))))
                  root)
     (release root)
     (setf (tree-last tree) root
+          (tree-classes tree) classes
           (tree-unfinished tree) nil)
     (nreverse delta)))
 
@@ -679,7 +730,10 @@ tree stays as it was."
              :interactive (lambda ()
                             (read-restart-argument "Names and positions (evaluated)"))
              (setf (tree-box tree)
-                   (first (boxes-without (list (tree-box tree)) path names))))))
+                   (first (boxes-with (list (tree-box tree)) path
+                                      (constraints-without
+                                       (layout-decision (layout-report-layout report))
+                                       names)))))))
         (t (return (values nil status)))))))
 
 ;;; ---- the last layout ----
@@ -715,6 +769,15 @@ feasible update, or NIL for any other box: its natural size in a direction that
 scrolls, the size of the box in the other. A fresh list."
   (let ((record (last-record tree path)))
     (and record (copy-list (record-extent record)))))
+
+(defun layout-tree-layout (tree path)
+  "The layout of the container at PATH as of the last feasible update, with its
+size, its contents and the classes of the window then; NIL when there is none."
+  (let ((record (last-record tree path)))
+    (when (and record (record-placed record))
+      (destructuring-bind (width height contents) (copy-tree (record-placed record))
+        (build-layout (record-decision record) (mapcar #'first contents)
+                      width height contents nil)))))
 
 (defun layout-tree-report (tree)
   "The report and the container's path when the last update was infeasible, else

@@ -5,5 +5,7 @@
                     (#:headless #:ui-protocol/headless)
                     (#:opt #:optimize-protocol)
                     (#:acc #:optimize-protocol/acceptance)
+                    (#:logic #:logic-protocol)
+                    (#:policy #:policy-protocol)
                     (#:lh #:ui-layout/headless)
                     (#:gallery #:ui-layout/gallery)))

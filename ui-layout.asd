@@ -1,12 +1,14 @@
 (defsystem "ui-layout"
-  :version "0.4.0"
+  :version "0.5.0"
   :description "Layout constraints for ui-protocol, solved through optimize-protocol"
   :author "Nikolai Matiushev"
   :license "MIT"
-  :depends-on ((:version "ui-protocol" "0.8.0")
+  :depends-on ((:version "ui-protocol" "0.10.0")
                (:version "optimize-protocol" "0.13.0")
                (:version "optimize-protocol/acceptance" "0.13.0")
-               ;; acceptance runs on STACK-LOGIC:*LOGIC-BACKEND*; loading this sets it
+               (:version "logic-protocol" "0.10.0")
+               ;; rules and acceptance run on STACK-LOGIC:*LOGIC-BACKEND*; loading
+               ;; this sets it
                (:version "logic-backend-datalog" "0.8.1")
                (:version "optimize-backend-cassowary" "0.2.0"))
   :pathname "src"
@@ -14,12 +16,14 @@
   :components ((:file "package")
                (:file "conditions")
                (:file "grammar")
+               (:file "rules")
                (:file "layout")
                (:file "report")
                (:file "solve")
                (:file "session")
                (:file "node")
                (:file "facts")
+               (:file "agent")
                (:file "containers")
                (:file "box")
                (:file "tree"))
@@ -60,6 +64,8 @@
                "ui-layout/gallery"
                (:version "optimize-backend-qp" "0.1.0")
                (:version "optimize-backend-osqp" "0.1.0")
+               (:version "logic-protocol" "0.10.0")
+               (:version "policy-protocol" "0.9.0")
                (:version "rove" "0.15.1")
                (:version "rove-fixtures" "0.1.2"))
   :pathname "tests"
@@ -85,7 +91,15 @@
                (:file "scroll-test")
                (:file "tree-update-test")
                (:file "tree-review-test")
-               (:file "width-test"))
+               (:file "width-test")
+               (:file "rules-support")
+               (:file "rules-test")
+               (:file "rules-settle-test")
+               (:file "rules-session-test")
+               (:file "rules-tree-test")
+               (:file "rules-why-test")
+               (:file "rules-agent-test")
+               (:file "rules-review-test"))
   :perform (test-op (o c)
                     (unless (symbol-call :rove :run c)
                       (error "tests failed for ~A" (component-name c)))))

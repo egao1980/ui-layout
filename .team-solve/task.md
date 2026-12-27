@@ -1,39 +1,43 @@
 ---
 system: ui-layout
 test-system: ui-layout/tests
-brief: ../lane-cl-stack-ui-impeller-ui3-9b4f/docs/capabilities/ui.md
+brief: ../lane-cl-stack-rules-3e8c/docs/capabilities/ui.md
 ---
 
-# UY2: layout for a backend with no toolkit (ui-layout 0.2.0)
+# Rules that produce constraints (ui-layout 0.5.0)
 
-Implement the section "UY2 contract (ui-layout 0.2.0)" of the brief, for
-https://github.com/egao1980/ui-layout/issues/5. All six points of the issue are in this slice;
-nothing was cut. The section "UY contract" and "UY as built" before it describe what exists.
+Implement the section "Layout rules contract (ui-layout 0.5.0)" of the brief, for
+https://github.com/egao1980/ui-layout/issues/2. The sections "UY contract" and "UY2 contract" of the
+brief and what follows them describe what exists.
 
 What to build:
 
-1. One layout: `:natural` as a width or height, `layout-result-size`, `layout-session-size`,
-   the preferred content sizes, positional keys `(SYMBOL INTEGER)`.
-2. `src/containers.lisp`: `stack-constraints`, `grid-constraints`, `split-constraints`,
-   `frame-constraints`, `tabs-constraints`, `form-constraints`.
-3. `src/tree.lisp`: boxes and the layout tree, `update-layout-tree` with its delta, the measurer,
-   scrolling, whole pixels, `layout-tree-infeasible` with its restarts.
+1. The rules element: `layout-rules`, its checks, the facts, the evaluation through logic-protocol,
+   the ids, `layout-facts`, `layout-ruled-constraints`, `:facts` where the contract lists it.
+2. Settling: classes with a margin on entry, remembered as the contract says.
+3. Sessions and trees: only what differs is changed or solved; a new size in the same classes
+   evaluates no rule; `layout-tree-facts`, `layout-tree-assume`, `layout-tree-layout`; the restart
+   `remove-constraints` for constraints the rules gave.
+4. `layout-why`, `layout-why-text`, and the rules in `layout-report-core` and `layout-report-text`.
+5. `agent-change-constraints` and `layout-change-message`.
 
-The exported names are present as stubs that signal "not implemented"; replace them all and remove
-`not-implemented`. Files may be split or renamed under `src/`.
+The names are exported in `src/package.lisp`; none is defined yet. New files under `src/` are fine;
+add them to `ui-layout.asd`.
 
 Rules:
 
-- `tests/`, this file and the brief are the contract and are not edited. The 206 cases of 0.1.0 pass
-  unchanged; the 146 new ones are in `natural-test`, `containers-test`, `tree-test`, `nesting-test`,
-  `scroll-test` and `tree-update-test`.
-- The API and behaviour of 0.1.0 stay as they are, except for the three things the brief says are
-  now accepted.
-- Every rectangle comes from optimize-protocol. No second solver and no closed-form placement.
-- Only exported names of other systems. No new dependency. No theme, renderer or toolkit, no number
-  that belongs to a theme.
-- Priorities and tie-breaks are stated in the brief ("When space runs out", "What a box reports");
-  every layout the functions give has one optimum. A form's label column must not grow when it has
-  fewer labels than fields.
-- Updates are incremental as the brief says ("Changes"); the tests count measurements and solves.
-- README: the new functions with one runnable example, and the version.
+- `tests/`, this file and the brief are the contract and are not edited. The 462 cases of 0.4.0 pass
+  unchanged; the 89 new ones are in `rules-test`, `rules-settle-test`, `rules-session-test`,
+  `rules-tree-test`, `rules-why-test` and `rules-agent-test`.
+- A layout, session or tree without rules has the API, the problems, the reports and the cost of
+  0.4.0: no logic program, the same solver calls, and in a tree the same `eq` constraints as the
+  key of its answers.
+- Only exported names of other systems. No new dependency outside the stack; `logic-protocol`
+  0.10.0 is named in `ui-layout.asd` now that it is used directly.
+- Rules are evaluated by logic-protocol. No second evaluator, no `eval`, no reading of text.
+- One place decides which constraints apply; layouts, sessions, trees, reports and `layout-why` all
+  ask it.
+- A tree's kept answers are found by the constraints that apply, not by the facts or the rules; a
+  report still names the facts of the update it is about.
+- Lisp sources are read and changed only through the `lisp-code` MCP tools.
+- README: a section on rules with one runnable example; the version is 0.5.0.

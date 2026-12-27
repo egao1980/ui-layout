@@ -32,21 +32,29 @@
 a position, a content id, or (:lower VARIABLE) for a bound. A fresh list."
   (mapcar (lambda (row) (copy-tree (row-id row))) (report-rows report)))
 
+(defun row-grounds (report row)
+  "What the constraint of ROW rests on when a rule gave it, (:set ... :rules ...
+:facts ... :absent ...); else NIL."
+  (and (eq :constraint (row-kind row))
+       (ruled-grounds (layout-decision (layout-report-layout report)) (row-id row))))
+
 (defun layout-report-core (report)
   "One plist per id of REPORT: (:id ID :kind KIND :constraint FORM :mentions
 TERMS), FORM in the grammar over subjects, TERMS its terms in order of first
-appearance with ui-layout's attribute symbols. A fresh tree: changing it
+appearance with ui-layout's attribute symbols. A constraint that rules gave has
+:set, :rules, :facts and :absent too, as in LAYOUT-WHY. A fresh tree: changing it
 changes neither REPORT nor its layout."
   (loop for row in (report-rows report)
-        collect (list :id (copy-tree (row-id row))
-                      :kind (row-kind row)
-                      :constraint (copy-tree (row-form row))
-                      :mentions (copy-tree (relation-mentions (row-form row))))))
+        collect (fresh (list* :id (row-id row)
+                              :kind (row-kind row)
+                              :constraint (row-form row)
+                              :mentions (relation-mentions (row-form row))
+                              (row-grounds report row)))))
 
 (defun layout-report-text (report)
   "REPORT as text for a person and an agent: a line that counts the
-constraints, then one line per constraint, its id and its form. No newline at
-the end."
+constraints, then one line per constraint, its id and its form, and below one
+that rules gave the lines of its rules and facts. No newline at the end."
   (with-output-to-string (stream)
     (let ((rows (report-rows report)))
       (format stream "infeasible layout: ~D constraint~:P cannot hold together"
@@ -56,4 +64,5 @@ the end."
         (write-string "  " stream)
         (write-datum (row-id row) stream)
         (write-string ": " stream)
-        (write-datum (row-form row) stream)))))
+        (write-datum (row-form row) stream)
+        (write-grounds (row-grounds report row) 4 stream)))))

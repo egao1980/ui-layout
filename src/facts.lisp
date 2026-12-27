@@ -35,14 +35,27 @@ content size); another is refused (:content)."
                        view-facts)))
     (values (fourth fact) (and fact t))))
 
-(defun view-facts-layout (constraints children key-path view-facts &key violation)
+(defun view-facts-for-rules (view-facts)
+  "((:view-fact NAME VALUE) ...), what rules read of VIEW-FACTS: not ui-layout's own
+facts, and only values that are constants, a float as its rational."
+  (loop for fact in view-facts
+        for (kind nil name value) = (and (proper-list-p fact) fact)
+        for read = (list :view-fact name (logic-protocol:exact-form value))
+        when (and (eq :view-fact kind)
+                  (logic-protocol:ground-atom-p read)
+                  (not (and (stringp name) (eql 0 (search "layout:" name)))))
+          collect read))
+
+(defun view-facts-layout (constraints children key-path view-facts &key violation facts)
   "The layout of a container at KEY-PATH with CONSTRAINTS and CHILDREN (keys),
 its size and its children's content sizes read from VIEW-FACTS, the facts of
 one view as UI-VIEW-FACTS gives them. A size fact that is missing is refused
-(:size)."
+(:size). Its rules read FACTS and, as (:view-fact NAME VALUE), the view's other
+facts."
   (make-layout
    :children children
    :constraints constraints
+   :facts (append (check-facts facts) (view-facts-for-rules view-facts))
    :width (view-fact-value view-facts (layout-fact-name key-path :width))
    :height (view-fact-value view-facts (layout-fact-name key-path :height))
    :content (loop for key in (check-children children)
