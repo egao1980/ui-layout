@@ -1,9 +1,9 @@
 (defsystem "ui-layout"
-  :version "0.6.0"
+  :version "0.7.0"
   :description "Layout constraints for ui-protocol, solved through optimize-protocol"
   :author "Nikolai Matiushev"
   :license "MIT"
-  :depends-on ((:version "ui-protocol" "0.10.0")
+  :depends-on ((:version "ui-protocol" "0.14.0")
                (:version "optimize-protocol" "0.13.0")
                (:version "optimize-protocol/acceptance" "0.13.0")
                (:version "logic-protocol" "0.10.0")
@@ -26,7 +26,8 @@
                (:file "agent")
                (:file "containers")
                (:file "box")
-               (:file "tree"))
+               (:file "tree")
+               (:file "views"))
   :in-order-to ((test-op (test-op "ui-layout/tests"))))
 
 (defsystem "ui-layout/headless"
@@ -66,6 +67,8 @@
                (:version "optimize-backend-osqp" "0.1.0")
                (:version "logic-protocol" "0.10.0")
                (:version "policy-protocol" "0.9.0")
+               (:version "ui-wire" "0.11.0")
+               (:version "json-protocol" "0.17.0")
                (:version "rove" "0.15.1")
                (:version "rove-fixtures" "0.1.2"))
   :pathname "tests"
@@ -101,7 +104,9 @@
                (:file "rules-agent-test")
                (:file "rules-review-test")
                (:file "run-key-test")
-               (:file "viewport-test"))
+               (:file "viewport-test")
+               (:file "views-test")
+               (:file "wire-test"))
   :perform (test-op (o c)
                     (unless (symbol-call :rove :run c)
                       (error "tests failed for ~A" (component-name c)))))
