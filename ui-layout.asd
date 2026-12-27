@@ -1,5 +1,5 @@
 (defsystem "ui-layout"
-  :version "0.7.0"
+  :version "0.7.1"
   :description "Layout constraints for ui-protocol, solved through optimize-protocol"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -10,7 +10,8 @@
                ;; rules and acceptance run on STACK-LOGIC:*LOGIC-BACKEND*; loading
                ;; this sets it
                (:version "logic-backend-datalog" "0.8.1")
-               (:version "optimize-backend-cassowary" "0.2.0"))
+               (:version "optimize-backend-cassowary" "0.2.0")
+               (:version "log-protocol" "0.4.1"))
   :pathname "src"
   :serial t
   :components ((:file "package")
@@ -67,7 +68,8 @@
                (:version "optimize-backend-osqp" "0.1.0")
                (:version "logic-protocol" "0.10.0")
                (:version "policy-protocol" "0.9.0")
-               (:version "ui-wire" "0.11.0")
+               (:version "ui-wire" "0.13.0")
+               (:version "log-protocol" "0.4.1")
                (:version "json-protocol" "0.17.0")
                (:version "rove" "0.15.1")
                (:version "rove-fixtures" "0.1.2"))
@@ -106,7 +108,9 @@
                (:file "run-key-test")
                (:file "viewport-test")
                (:file "views-test")
-               (:file "wire-test"))
+               (:file "wire-support")
+               (:file "wire-test")
+               (:file "layout-message-test"))
   :perform (test-op (o c)
                     (unless (symbol-call :rove :run c)
                       (error "tests failed for ~A" (component-name c)))))

@@ -251,7 +251,32 @@ A view behind a wire has no solver. It reports the sizes it measured, and the ru
 - Sizes a view makes up reach no other view. Whatever arrived since the last update is one solve; a size is a rational up to 1000000; a view with more than `:max-facts` facts (4096) waits.
 - What a view says of a secret child is not read: the child has `:secret-content`. A secret container stays a stack.
 
-ui-wire has no message for the rectangles yet; the contract and the three ways to carry them are in [ui.md](https://github.com/egao1980/cl-stack/blob/main/docs/capabilities/ui.md).
+### Over ui-wire
+
+[ui-wire](https://github.com/egao1980/ui-wire) 0.13.0 carries the rectangles in its message `layout` (wire 1.3). ui-layout does not depend on it, and a program that uses both joins them so:
+
+```lisp
+(defvar *layouts*)
+(defvar *endpoint*
+  (ui-wire:make-wire-endpoint
+   run :after-turn (lambda (lost)          ; the views that have none of what they were told
+                     (dolist (view lost)
+                       (repeat-view-layouts *layouts* view))
+                     (update-view-layouts *layouts*))))
+(setf *layouts*                            ; before the endpoint takes a view
+      (make-view-layouts
+       run (lambda (view commit rectangles)
+             (ui-wire:wire-send-layout *endpoint* view commit rectangles))))
+```
+
+The view end is `(ui-wire:make-wire-view :minor 3)`, and `(ui-wire:wire-view-rectangle view key-path)` is `(left top width height)`, or `NIL` when it was told nothing.
+
+- The wire takes integers: leave `:grid` a whole number.
+- A view that comes back, or asks for the tree again, is told everything. One of an earlier wire is told nothing and shows a stack.
+- A view that reads slowly gets the first and the newest layout of a drag, not those between.
+- An impossible layout of a view is logged once, with `stack-log:warn` (0.7.1): the view, the container and the report.
+
+The contract is in [ui.md](https://github.com/egao1980/cl-stack/blob/main/docs/capabilities/ui.md), "Layout for a view behind a wire".
 
 ## Gallery
 
