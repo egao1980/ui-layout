@@ -173,3 +173,33 @@ right, placed by content sizes. The model is the field's value."))
                     (layout:layout-content-id :min-width "label")
                     (layout:layout-content-id :min-width "field")))
         (list :quit-p nil)))
+
+;;; ---- the names of ui-protocol/gallery ----
+;;;
+;;; What records or probes a gallery takes a program, its script and its checks
+;;; by these names, from ui-protocol's package or from this one.
+
+(defun gallery-names ()
+  "As LAYOUT-GALLERY-NAMES."
+  (layout-gallery-names))
+
+(defun gallery-program (name)
+  "As LAYOUT-GALLERY-PROGRAM."
+  (layout-gallery-program name))
+
+(defun gallery-script (name)
+  "As LAYOUT-GALLERY-SCRIPT."
+  (layout-gallery-script name))
+
+(defun gallery-checks (name)
+  "As LAYOUT-GALLERY-CHECKS."
+  (layout-gallery-checks name))
+
+(defun gallery-agent-script (name)
+  "The script of the program NAME as an agent does it: a :FIRE step is
+(:act KEY-PATH ACTION [VALUE]), for UI-ACT; a :VIEW-FACT step stays, a display
+reports it. A fresh list."
+  (loop for step in (layout-gallery-script name)
+        collect (if (eq :fire (first step))
+                    (cons :act (rest step))
+                    step)))
