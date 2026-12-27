@@ -9,6 +9,8 @@
              :documentation "The boxes in it, in order.")
    (constraints :initarg :constraints :reader box-constraints
                 :documentation "The constraints over the children's BOX-KEYS.")
+   (rulesets :initarg :rulesets :reader box-rulesets
+             :documentation "The rulesets of the elements in CONSTRAINTS.")
    (content :initarg :content :reader box-content
             :documentation "The stated content sizes, a plist.")
    (measured :initarg :measured :reader box-measured
@@ -49,11 +51,10 @@ the box reports a preferred size, not a natural one. In a SCROLL direction
                (every (lambda (child) (typep child 'box)) children))
     (refuse children :children))
   (check-content (list (cons 'box content)) '(box))
-  (when (or children constraints)
-    ;; what a layout refuses is refused here, not in an update
-    (make-layout :children (box-keys children) :constraints constraints
-                 :width 0 :height 0))
   (make-instance 'box :key key :children children :constraints constraints
+                 ;; what a layout refuses is refused here, not in an update
+                      :rulesets (when (or children constraints)
+                                  (check-constraints constraints (box-keys children)))
                       :content content :measured measured
                       :flexible flexible :scroll scroll))
 
@@ -95,14 +96,12 @@ the box reports a preferred size, not a natural one. In a SCROLL direction
           (box-at (box-children box) (rest path))
           box))))
 
-(defun boxes-without (boxes path names)
-  "The siblings BOXES, the one at PATH without the constraints NAMES (names, or
-positions of bare relations)."
+(defun boxes-with (boxes path constraints)
+  "The siblings BOXES, the one at PATH with CONSTRAINTS for its own."
   (loop for box in boxes
         for key in (box-keys boxes)
         collect (cond ((not (equal key (first path))) box)
                       ((rest path)
-                       (box-with box :children (boxes-without (box-children box)
-                                                              (rest path) names)))
-                      (t (box-with box :constraints (constraints-without
-                                                     (box-constraints box) names))))))
+                       (box-with box :children (boxes-with (box-children box)
+                                                           (rest path) constraints)))
+                      (t (box-with box :constraints constraints)))))

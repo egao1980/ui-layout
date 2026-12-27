@@ -1,12 +1,14 @@
 ;;; ui-layout: layout constraints for ui-protocol, solved through
-;;; optimize-protocol (slice UY). The contract is the section "UY contract" of
-;;; docs/capabilities/ui.md in egao1980/cl-stack, and the tests in tests/.
+;;; optimize-protocol (slice UY). The contract is the sections "UY contract",
+;;; "UY2 contract" and "Layout rules contract" of docs/capabilities/ui.md in
+;;; egao1980/cl-stack, and the tests in tests/.
 ;;;
 ;;; Rules of this system:
-;;; - Only what ui-protocol, optimize-protocol, optimize-protocol/acceptance and
-;;;   optimize-backend-cassowary export is used.
+;;; - Only what ui-protocol, optimize-protocol, optimize-protocol/acceptance,
+;;;   optimize-backend-cassowary and logic-protocol export is used.
 ;;; - Which constraint gives way is optimize-protocol's strengths; whether an
-;;;   inexact answer is good enough is optimize-protocol/acceptance criteria.
+;;;   inexact answer is good enough is optimize-protocol/acceptance criteria;
+;;;   which constraints apply is logic-protocol's rules.
 ;;;   No tolerance and no precedence code here.
 
 ;;; The variables and the row ids of a layout's problem are interned here, so

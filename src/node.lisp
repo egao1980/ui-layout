@@ -36,14 +36,15 @@ them (LAYOUT-SYNTAX-ERROR, or optimize-protocol's condition)."
   (declare (ignore gap direction id attrs key enabled visible a11y
                    tooltip context-menu busy drag on-drop))
   (let ((node (apply #'ui-protocol:stack children (without-key :constraints keys))))
-    (make-layout :children (mapcar #'ui-protocol:node-key (ui-protocol:node-children node))
-                 :constraints constraints :width 0 :height 0)
+    (check-constraints constraints
+                       (mapcar #'ui-protocol:node-key (ui-protocol:node-children node)))
     (change-class node 'constrained :constraints constraints)))
 
-(defun node-layout (node &key width height content violation)
+(defun node-layout (node &key width height content violation facts)
   "The layout of NODE, a CONSTRAINED node: its children's keys and its
-constraints, with the size, content sizes and violation given."
+constraints, with the size, content sizes, violation and facts given."
   (check-type node constrained)
   (make-layout :children (mapcar #'ui-protocol:node-key (ui-protocol:node-children node))
                :constraints (constrained-constraints node)
-               :width width :height height :content content :violation violation))
+               :width width :height height :content content :violation violation
+               :facts facts))

@@ -152,10 +152,11 @@ A different :violation is refused. -> T"
 (defun layout-session-follow (session layout)
   "SESSION's layout becomes LAYOUT, by changes to the solver's session:
 constraints, content rows and variables that went are removed, new ones
-added. Wishes on a child that left are dropped, and so is its rectangle. A
-different :violation is refused (:violation). -> T"
+added. Wishes on a child that left are dropped, and so is its rectangle. A class
+of a breakpoint is entered from the one SESSION's layout is in. A different
+:violation is refused (:violation). -> T"
   (check-type layout layout)
-  (retarget session layout))
+  (retarget session (layout-settled layout (session-layout session))))
 
 (defun layout-resize (session width height)
   "Give SESSION's container the size WIDTH by HEIGHT. -> T"

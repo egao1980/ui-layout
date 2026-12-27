@@ -4,7 +4,7 @@ Layout constraints for [ui-protocol](https://github.com/egao1980/ui-protocol), s
 [optimize-protocol](https://github.com/egao1980/optimize-protocol): slice UY of the UI roadmap
 ([cl-stack#1134](https://github.com/egao1980/cl-stack/issues/1134)).
 
-The contract is the "UY contract" and "UY2 contract" sections of
+The contract is the "UY contract", "UY2 contract" and "Layout rules contract" sections of
 [`docs/capabilities/ui.md`](https://github.com/egao1980/cl-stack/blob/main/docs/capabilities/ui.md)
 in egao1980/cl-stack, and the Rove tests in `tests/`. **Status: implemented.** The three systems
 pass the contract's tests.
@@ -150,6 +150,65 @@ sizes of the contents, so three functions cannot always keep that order. State w
   `:flexible :height`.
 - `grid-constraints`: a row in which fewer cells have a height gives way before a later row with more.
   Give a cell of the row that must hold a `:min-height`.
+
+## Rules (0.5.0)
+
+Which constraints apply can depend on the size, on facts and on the children that are there. An element
+made by `layout-rules` stands in a list of constraints; its rules, in the notation of
+[logic-protocol](https://github.com/egao1980/logic-protocol), derive which of its named sets apply:
+
+```lisp
+(use-package :ui-layout)
+
+(defvar *panels*
+  (make-layout
+   :children '("nav" "main") :width 500 :height 300
+   :constraints
+   (list (layout-rules
+          :breakpoints '((:width (narrow 0) (wide 600 20)))
+          :rules '((rule (:apply stacked) :- (:width narrow))
+                   (rule (:apply columns) :- (:width wide))
+                   (rule (:apply least ?p 100) :- (:part ?p) (not (:closed ?p))))
+          :constraints `((stacked ,@(stack-constraints '("nav" "main") :name 'below :fill "main"))
+                         (columns ,@(stack-constraints '("nav" "main") :name 'beside
+                                                       :direction :horizontal :fill "main"))
+                         ((least ?p ?w) (>= (:width ?p) ?w)))))))
+
+(layout-result-rectangles (solve-layout *panels*))
+;; => (("nav" 0 0 500 0) ("main" 0 0 500 300))
+(layout-result-rectangles (solve-layout (layout-with *panels* :width 800)))
+;; => (("nav" 0 0 100 300) ("main" 100 0 700 300))
+(layout-why-text *panels* '(:apply columns))
+;; => "(:apply columns) does not apply
+;;      rule: (rule (:apply columns) :- (:width wide))
+;;      fails at: (:width wide)"
+(layout-why-text (layout-with *panels* :facts '((:closed "nav"))) '(:apply least "nav" 100))
+;; => "(:apply least \"nav\" 100) does not apply
+;;      rule: (rule (:apply least ?p 100) :- (:part ?p) (not (:closed ?p)))
+;;      fails at: (not (:closed \"nav\"))"
+```
+
+- **Classes.** A breakpoint is `(CLASS START [MARGIN])`, for `:width` or `:height`. A larger class is
+  entered at its start and left below it; coming from a smaller one it takes the margin too (default 1), so
+  an edge that trembles does not switch the arrangement. `layout-with`, a session and a tree remember the
+  class they are in. A `:natural` size has no class and is refused.
+- **Facts.** Rules read `(:width CLASS)`, `(:height CLASS)`, `(:part KEY)` for each child, the `:facts` of
+  the element and those of `make-layout`. In a tree every box reads the classes of the *window* and the
+  facts of `make-layout-tree`, which `layout-tree-assume` replaces. `view-facts-layout` adds
+  `(:view-fact NAME VALUE)` for the view's other facts.
+- **Ids.** A constraint of a set keeps its name, or gets `SET-POSITION` when it has none; in a set with
+  parameters the arguments are part of it (`least.nav.100-0`). No two may be
+  equal, also in sets that do not apply together, so give each `stack-constraints` a `:name` of its own, not
+  that of its set. `layout-ruled-constraints` lists them.
+  `remove-constraints` puts such an id in the element's `:except`.
+- **Why.** `layout-why` answers as data, and `layout-why-text` as text, which rules and facts a constraint
+  or a set rests on, or what is missing. The report of a layout that cannot hold says the same of each ruled
+  constraint in it. For a container of a tree, ask `(layout-tree-layout tree path)`.
+- **Cost.** Rules are evaluated when a class or a fact changes, not for each width. Without rules there is
+  no logic program at all.
+- **Agents.** `agent-change-constraints` checks the constraints an agent wants for a `constrained` node and
+  sends the program the message its `layout-change-message` makes of them; without a method the program takes
+  no change. The `:agent-access` policy decides on the action `:constrain`.
 
 ## Gallery
 
