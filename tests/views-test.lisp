@@ -164,16 +164,16 @@ answered: ((VIEW COMMIT RECTANGLES) ...)."
 
 (deftest a-tree-followed-through-changes-is-the-tree
   ;; children that come, go and change places, against layouts made afresh
-  (let ((random (sb-ext:seed-random-state 4))
+  (let ((dice (make-dice 4))
         (all '("a" "b" "d" ("in" "x" "y" "z") "e" "f")))
     (flet ((some-keys ()
              (let ((keys (loop for key in all
-                               when (plusp (random 3 random))
+                               when (plusp (funcall dice 3))
                                  collect (if (stringp key)
                                              key
                                              (cons (first key)
-                                                   (rotated (rest key) (random 3 random)))))))
-               (rotated keys (random (1+ (length keys)) random)))))
+                                                   (rotated (rest key) (funcall dice 3)))))))
+               (rotated keys (funcall dice (1+ (length keys)))))))
       (with-run (run (view-program #'shuffled-view '("a")))
         (headless:make-headless-view run :id 1)
         (flet ((report ()
