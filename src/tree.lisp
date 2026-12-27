@@ -8,6 +8,11 @@
 ;;; are. An answer is a function of what the question says, so it is kept with
 ;;; it, and a question that was asked in the update before is not solved again.
 ;;;
+;;; Where the backend tells how an answer moves with the width of the container
+;;; (OPTIMIZE-PROTOCOL:SOLVE-RANGE), that is kept too, and the same question at
+;;; another width in the range is answered from it: the very numbers a solve
+;;; would give. Everything else a question says must be the same.
+;;;
 ;;; An update makes a new tree of RECORDs, one per box, that takes over the
 ;;; answers it needs from the records of the update before. The tree's visible
 ;;; state changes only when the whole update has succeeded.
@@ -255,9 +260,78 @@ SIZE-ID, at which the required rows of LAYOUT hold. The rows keep their ids."
                                    (layout-rows layout))
                         nil)))
 
+(defstruct (motion (:constructor make-motion (width low high slopes))
+                   (:copier nil)
+                   (:predicate nil))
+  "How an answer moves with the width of its container: from what it is at WIDTH,
+by each number of SLOPES, data of the answer's shape, for each unit, at every
+width between LOW and HIGH, both excluded; NIL is no end."
+  (width 0 :type rational :read-only t)
+  (low nil :type (or null rational) :read-only t)
+  (high nil :type (or null rational) :read-only t)
+  (slopes '() :read-only t))
+
+(defstruct (answer (:constructor make-answer (content motion))
+                   (:copier nil))
+  "What a record keeps of a solved question: the CONTENT, and its MOTION or NIL."
+  (content '() :read-only t)
+  (motion nil :read-only t))
+
+(defmethod print-object ((answer answer) stream)
+  (print-unreadable-object (answer stream :type t)
+    (format stream "~(~A~)~:[~;, moves with the width~]"
+            (first (answer-content answer)) (answer-motion answer))))
+
+(defun feasible-answer-p (kept)
+  "True when KEPT, what a record keeps of a question, is an answer that is
+:FEASIBLE and not known to be the best."
+  (and (answer-p kept) (eq :feasible (first (answer-content kept)))))
+
+(defun moved-content (answer width)
+  "The content of ANSWER, which moves with the width, at WIDTH."
+  (let* ((motion (answer-motion answer))
+         (distance (- width (motion-width motion))))
+    (destructuring-bind (status size . rectangles) (answer-content answer)
+      (destructuring-bind (size-slopes . slopes) (rest (motion-slopes motion))
+        (flet ((moved (numbers slopes)
+                 (loop for number in numbers
+                       for slope in slopes
+                       collect (+ number (* distance slope)))))
+          (list* status (moved size size-slopes)
+                 (loop for (key . numbers) in rectangles
+                       for (nil . number-slopes) in slopes
+                       collect (cons key (moved numbers number-slopes)))))))))
+
+(defun same-but-width-p (question other)
+  "True when QUESTION and OTHER, as TRY writes them, differ at most in the width."
+  (loop for part in question
+        for other-part in other
+        for position from 0
+        always (or (= position 2) (equal part other-part))))
+
+(defun answer-from-another-width (record question)
+  "The answer to QUESTION, as TRY writes it, when RECORD or one it comes from has
+the answer to the same question at another width and knows that it holds at this
+one too; else NIL."
+  (let ((width (third question)))
+    (flet ((moved (entry)
+             (destructuring-bind (asked . answer) entry
+               (let ((motion (and (answer-p answer) (answer-motion answer))))
+                 (when (and motion
+                            (or (null (motion-low motion)) (< (motion-low motion) width))
+                            (or (null (motion-high motion)) (< width (motion-high motion)))
+                            (same-but-width-p question asked))
+                   (make-answer (moved-content answer width)
+                                (make-motion width (motion-low motion) (motion-high motion)
+                                             (motion-slopes motion))))))))
+      (unless (eq :natural width)
+        (loop for source in (cons record (record-sources record))
+                thereis (and source (some #'moved (record-answers source))))))))
+
 (defun solve-content (record question width height contents)
-  "-> (STATUS (WIDTH HEIGHT) . RECTANGLES) of the layout in RECORD's box, or
-(:infeasible LAYOUT PROBLEM). Any other status ends the update: it is thrown to
+  "-> what TRY keeps: the ANSWER of the layout in RECORD's box, (STATUS (WIDTH
+HEIGHT) . RECTANGLES) or (:infeasible LAYOUT PROBLEM), and how it moves with
+WIDTH where the backend tells. Any other status ends the update: it is thrown to
 the tree, with NIL before it."
   (let* ((tree (record-tree record))
          (layout (make-layout :children (mapcar #'first contents)
@@ -266,28 +340,46 @@ the tree, with NIL before it."
          (problem (case question
                     (:least-width (required-problem layout :container-width))
                     (:least-height (required-problem layout :container-height))
-                    (t (layout-solver-problem layout))))
-         (solution (optimize-protocol:solve problem :backend (tree-backend tree)))
-         (status (optimize-protocol:solution-status solution)))
-    (case status
-      ((:optimal :feasible)
-       ;; an answer that is not exact is judged, as SOLVE-LAYOUT's is
-       (let ((answer (if (optimize-protocol:solution-exact-p solution)
-                         solution
-                         (values (optimize-protocol/acceptance:accept
-                                  solution
-                                  :criteria (layout-criteria
-                                             layout :grid (or (tree-grid tree) 1)))))))
-         (flet ((value (variable) (optimize-protocol:solution-value answer variable)))
-           (list* status (container-size #'value) (layout-rectangles layout #'value)))))
-      (:infeasible (list status layout problem))
-      (t (throw tree (values nil status nil nil))))))
+                    (t (layout-solver-problem layout)))))
+    (multiple-value-bind (solution range)
+        (if (eq :natural width)
+            (optimize-protocol:solve problem :backend (tree-backend tree))
+            (optimize-protocol:solve-range problem :container-width
+                                           :backend (tree-backend tree)))
+      (let ((status (optimize-protocol:solution-status solution)))
+        (flet ((content (value)
+                 (list* status (container-size value) (layout-rectangles layout value))))
+          (case status
+            ((:optimal :feasible)
+             ;; an answer that is not exact is judged, as SOLVE-LAYOUT's is
+             (let ((answer (if (optimize-protocol:solution-exact-p solution)
+                               solution
+                               (values (optimize-protocol/acceptance:accept
+                                        solution
+                                        :criteria (layout-criteria
+                                                   layout :grid (or (tree-grid tree) 1)))))))
+               (make-answer
+                (content (lambda (variable) (optimize-protocol:solution-value answer variable)))
+                (when range
+                  (destructuring-bind (&key low high slopes) range
+                    (make-motion width
+                                 (and low (+ width low))
+                                 (and high (+ width high))
+                                 (content (lambda (variable)
+                                            (cdr (assoc variable slopes))))))))))
+            (:infeasible (make-answer (list status layout problem) nil))
+            (t (throw tree (values nil status nil nil)))))))))
 
 (defun try (record question width height contents)
-  "The answer of SOLVE-CONTENT, solved only when something it depends on is new."
-  (remembered record
-              (list question (box-constraints (record-box record)) width height contents)
-              (lambda () (solve-content record question width height contents))))
+  "The content of SOLVE-CONTENT's answer, solved only when something it depends
+on is new, and not for a width at which an answer kept is known to hold."
+  (let ((asked (list question (box-constraints (record-box record))
+                     width height contents)))
+    (answer-content
+     (remembered record asked
+                 (lambda ()
+                   (or (answer-from-another-width record asked)
+                       (solve-content record question width height contents)))))))
 
 (defun ask (record question width height contents)
   "The answer of TRY. A layout that cannot hold ends the update: it throws to the
@@ -532,7 +624,7 @@ is not changed, also when the measurer signals."
                   (status :optimal))
              (place root 0 0 width height width)
              (map-records (lambda (record)
-                            (when (find :feasible (record-answers record) :key #'second)
+                            (when (some #'feasible-answer-p (mapcar #'cdr (record-answers record)))
                               (setf status :feasible)))
                           root)
              (setf done t)

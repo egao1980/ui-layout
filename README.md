@@ -83,8 +83,21 @@ coordinates, on whole units:
 ```
 
 `layout-tree-follow` takes the next tree of boxes; what did not change is not measured or solved
-again. A box with `:scroll` lays its content out at its natural size: `layout-tree-scroll` moves it,
+again. Nor is a new width, for as long as it is known how the answer moves with it (0.4.0): a tree keeps
+that beside each answer, exact, and the rectangles are those a new solve would give. A width at which
+something starts to wrap, to shrink or no longer to hold is solved. This needs a backend with the
+capability `:ranges`, which the default one has; on any other backend every new width is solved.
+A box with `:scroll` lays its content out at its natural size: `layout-tree-scroll` moves it,
 `layout-tree-offset` answers where it is and `layout-tree-extent` how large the content is.
+
+**Speed.** Medians of alternating runs on a busy machine, SBCL 2.6.11 on Windows; 50 rows of three
+things of 20 by 20, packed to the left, in a column:
+
+| | 0.3.0 | 0.4.0 |
+|---|---|---|
+| first layout | 153 ms | 66 ms |
+| another width | 130 ms | 0.4 ms |
+| another height | 53 ms | 12 ms |
 
 **Reading a tree.** `layout-tree-rectangle` answers `(LEFT TOP WIDTH HEIGHT)` of the box at one path,
 `layout-tree-status` the last update's status, and `layout-tree-report` its report and the path of the
