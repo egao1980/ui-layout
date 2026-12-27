@@ -87,4 +87,15 @@
    #:layout-tree-report
    #:layout-tree-infeasible
    #:layout-tree-infeasible-path
-   #:remove-constraints))
+   #:remove-constraints
+   ;; 0.5.0: rules that say which constraints apply
+   #:layout-rules
+   #:layout-facts
+   #:layout-ruled-constraints
+   #:layout-why
+   #:layout-why-text
+   #:layout-tree-facts
+   #:layout-tree-assume
+   #:layout-tree-layout
+   #:agent-change-constraints
+   #:layout-change-message))
