@@ -1,5 +1,5 @@
 (defsystem "ui-layout"
-  :version "0.5.1"
+  :version "0.6.0"
   :description "Layout constraints for ui-protocol, solved through optimize-protocol"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -100,7 +100,8 @@
                (:file "rules-why-test")
                (:file "rules-agent-test")
                (:file "rules-review-test")
-               (:file "run-key-test"))
+               (:file "run-key-test")
+               (:file "viewport-test"))
   :perform (test-op (o c)
                     (unless (symbol-call :rove :run c)
                       (error "tests failed for ~A" (component-name c)))))

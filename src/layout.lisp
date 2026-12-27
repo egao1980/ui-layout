@@ -32,6 +32,39 @@
       (refuse subject :subject))
     (variables-symbol subject attribute)))
 
+;;; A box that scrolls has two sizes: :SELF, what it holds, and the viewport, what
+;;; it shows. A layout's VIEWPORT is NIL, or (WIDTH HEIGHT) with NIL in a direction
+;;; that does not scroll: there the viewport is as large as :SELF.
+
+(defparameter +viewport-text+ ":viewport"
+  "The text of the viewport in the names of its variables.")
+
+(defun viewport-term-p (term viewport children)
+  "True when TERM, which has one argument, is about VIEWPORT. A child with the name
+is the child, as it was before a viewport had a name."
+  (and viewport
+       (eq :viewport (second term))
+       (notany (lambda (key) (or (eq :viewport key) (equal +viewport-text+ (subject-text key))))
+               children)))
+
+(defun viewport-size-in (attribute viewport)
+  "What VIEWPORT says of ATTRIBUTE, width or height."
+  (ecase attribute (width (first viewport)) (height (second viewport))))
+
+(defun viewport-variable (attribute viewport)
+  "The variable of the ATTRIBUTE, width or height, of VIEWPORT."
+  (if (viewport-size-in attribute viewport)
+      (variables-symbol +viewport-text+ attribute)
+      (layout-variable attribute :self)))
+
+(defun viewport-expansion (term viewport)
+  "The variable of TERM, which is about VIEWPORT. Where the viewport stands is no
+matter of the layout in it."
+  (let ((attribute (first (term-mention term))))
+    (unless (member attribute '(width height))
+      (refuse term :attribute))
+    (viewport-variable attribute viewport)))
+
 (defparameter +content-rows+
   '((:min-width :min-width >= width)
     (:max-width :max-width <= width)
@@ -95,36 +128,48 @@ variables, and the OPTIONS written after the relation (the strength)."
                   (cdr shorthand))
           (layout-variable attribute subject)))))
 
-(defun expand-relation (relation subjects)
+(defun expand-relation (relation subjects viewport)
   "RELATION with its terms replaced by variables; a term that is not one of
-SUBJECTS' is refused."
-  (map-terms (lambda (term) (term-expansion (check-term term subjects))) relation))
+SUBJECTS', :SELF and the children, or VIEWPORT's is refused."
+  (map-terms (lambda (term)
+               (if (viewport-term-p (check-term-form term) viewport (rest subjects))
+                   (viewport-expansion term viewport)
+                   (term-expansion (check-term term subjects))))
+             relation))
 
-(defun container-rows (width height)
-  "The rows of the container's place and size. A :NATURAL size is a wish to be
-small that is weaker than any a program writes without a weight."
-  (loop for (id attribute value) in `((:container-left left 0)
-                                      (:container-top top 0)
-                                      (:container-width width ,width)
-                                      (:container-height height ,height))
-        for variable = (layout-variable attribute :self)
-        collect (if (eq value :natural)
-                    (make-row id :container `(<= (,attribute :self) 0) `(<= ,variable 0)
-                              '(:strength (:weak 1/1000)))
-                    (make-row id :container `(= (,attribute :self) ,value)
-                              `(= ,variable ,value)))))
+(defun size-row (id attribute subject variable value)
+  "The row that gives VARIABLE, the ATTRIBUTE of SUBJECT, its VALUE. A :NATURAL
+size is a wish to be small that is weaker than any a program writes without a
+weight."
+  (if (eq value :natural)
+      (make-row id :container `(<= (,attribute ,subject) 0) `(<= ,variable 0)
+                '(:strength (:weak 1/1000)))
+      (make-row id :container `(= (,attribute ,subject) ,value) `(= ,variable ,value))))
 
-(defun constraint-row (constraint position subjects)
+(defun container-rows (width height viewport)
+  "The rows of the container's place and size, and of VIEWPORT's size."
+  (append (loop for (id attribute value) in `((:container-left left 0)
+                                              (:container-top top 0)
+                                              (:container-width width ,width)
+                                              (:container-height height ,height))
+                collect (size-row id attribute :self (layout-variable attribute :self) value))
+          (loop for (id attribute) in '((:viewport-width width) (:viewport-height height))
+                for value = (viewport-size-in attribute viewport)
+                when value
+                  collect (size-row id attribute :viewport
+                                    (viewport-variable attribute viewport) value))))
+
+(defun constraint-row (constraint position subjects viewport)
   "The row of CONSTRAINT at POSITION of a layout's list, checked."
   (multiple-value-bind (name relation options) (constraint-parts constraint)
-    (make-row (or name position) :constraint relation (expand-relation relation subjects)
-              options)))
+    (make-row (or name position) :constraint relation
+              (expand-relation relation subjects viewport) options)))
 
-(defun constraint-rows (decision subjects)
+(defun constraint-rows (decision subjects viewport)
   "The rows of the constraints that apply by DECISION, in their places."
   (let ((names '()))
     (prog1 (loop for (position . constraint) in (decided-constraints decision)
-                 for row = (constraint-row constraint position subjects)
+                 for row = (constraint-row constraint position subjects viewport)
                  when (named-constraint-p constraint)
                    do (when (member (row-id row) names)
                         (refuse (row-id row) :name))
@@ -132,6 +177,13 @@ small that is weaker than any a program writes without a weight."
                  collect row)
       (when (decision-rulesets decision)
         (check-ids decision)))))
+
+(defun reads-viewport-p (decision children)
+  "True when a constraint that applies by DECISION has a term about the viewport."
+  (loop for (nil . constraint) in (decided-constraints decision)
+        for relation = (nth-value 1 (constraint-parts constraint))
+        thereis (some (lambda (term) (viewport-term-p term '(nil nil) children))
+                      (relation-mentions relation))))
 
 (defun check-content (content children)
   "CONTENT when it is a list of (KEY . plist), one entry per child at most,
@@ -174,14 +226,19 @@ in the order of +CONTENT-ROWS+."
                                                      ,(rational value))
                                          options))))
 
-(defun bound-rows (subjects)
-  "The lower bounds of the variables of SUBJECTS, in the order of the
-variables, under the ids optimize-protocol gives them in a core."
-  (loop for subject in subjects
-        append (loop for attribute in '(width height)
-                     collect (make-row `(:lower ,(layout-variable attribute subject)) :bound
-                                       `(>= (,attribute ,subject) 0)
-                                       nil))))
+(defun bound-rows (subjects viewport)
+  "The lower bounds of the variables of SUBJECTS and of VIEWPORT, in the order of
+the variables, under the ids optimize-protocol gives them in a core."
+  (flet ((bound-row (attribute subject variable)
+           (make-row `(:lower ,variable) :bound `(>= (,attribute ,subject) 0) nil)))
+    (append (loop for subject in subjects
+                  append (loop for attribute in '(width height)
+                               collect (bound-row attribute subject
+                                                  (layout-variable attribute subject))))
+            (loop for attribute in '(width height)
+                  when (viewport-size-in attribute viewport)
+                    collect (bound-row attribute :viewport
+                                       (viewport-variable attribute viewport))))))
 
 ;;; ---- the layout ----
 
@@ -198,6 +255,9 @@ variables, under the ids optimize-protocol gives them in a core."
             :documentation "The content sizes, ((KEY . plist) ...), as given.")
    (violation :initarg :violation :reader layout-violation
               :documentation "optimize-protocol's :violation, or NIL.")
+   (viewport :initarg :viewport :reader layout-viewport
+             :documentation "What a scrolling box shows, (WIDTH HEIGHT), when its
+constraints read it; else NIL.")
    (rows :initarg :rows :reader layout-rows
          :documentation "The rows of the problem, in the problem's order.")
    (problem :initarg :problem :reader layout-solver-problem
@@ -229,6 +289,10 @@ S]) ...), in their order in the layout. A fresh list."
   "The subjects of LAYOUT: :SELF, then the children in order."
   (cons :self (layout-children layout)))
 
+(defun layout-variables (layout)
+  "The :variables of LAYOUT's problem."
+  (variable-forms (layout-subjects layout) (layout-viewport layout)))
+
 (defun check-children (children)
   "CHILDREN when it is a list of keys with different texts; else refused."
   (unless (proper-list-p children)
@@ -252,33 +316,39 @@ S]) ...), in their order in the layout. A fresh list."
   "SIZE when it is :NATURAL, else as CHECK-SIZE has it."
   (if (eq size :natural) size (check-size size)))
 
-(defun variable-forms (subjects)
+(defun variable-forms (subjects viewport)
   "The :variables of the problem: per subject LEFT TOP (WIDTH :lower 0)
-(HEIGHT :lower 0)."
-  (loop for subject in subjects
-        append (list (layout-variable 'left subject)
-                     (layout-variable 'top subject)
-                     (list (layout-variable 'width subject) :lower 0)
-                     (list (layout-variable 'height subject) :lower 0))))
+(HEIGHT :lower 0), then the sizes VIEWPORT has of its own."
+  (append (loop for subject in subjects
+                append (list (layout-variable 'left subject)
+                             (layout-variable 'top subject)
+                             (list (layout-variable 'width subject) :lower 0)
+                             (list (layout-variable 'height subject) :lower 0)))
+          (loop for attribute in '(width height)
+                when (viewport-size-in attribute viewport)
+                  collect (list (viewport-variable attribute viewport) :lower 0))))
 
-(defun problem-plist (subjects rows violation)
-  `(:variables ,(variable-forms subjects)
+(defun problem-plist (variables rows violation)
+  `(:variables ,variables
     :constraints ,(mapcar #'row-constraint rows)
-    ,@(when violation `(:violation ,violation))))
+               ,@(when violation `(:violation ,violation))))
 
-(defun build-layout (decision children width height content violation)
-  "The layout of checked CHILDREN with the constraints that apply by DECISION."
+(defun build-layout (decision children width height content violation &optional viewport)
+  "The layout of checked CHILDREN with the constraints that apply by DECISION.
+VIEWPORT is given for what a scrolling box holds."
   (let* ((subjects (cons :self children))
-         (rows (append (container-rows width height)
-                       (constraint-rows decision subjects)
+         (rows (append (container-rows width height viewport)
+                       (constraint-rows decision subjects viewport)
                        (content-rows (check-content content children) children))))
     (make-instance 'layout
                    :children children :decision decision
                    :width width :height height
                    :content content :violation violation
+                   :viewport viewport
                    :rows rows
                    :problem (apply #'optimize-protocol:make-problem
-                                   (problem-plist subjects rows violation)))))
+                                   (problem-plist (variable-forms subjects viewport)
+                                                  rows violation)))))
 
 (defun make-layout (&key children constraints width height content violation facts)
   "A layout: CHILDREN the keys in order, CONSTRAINTS in the grammar, WIDTH and
@@ -294,12 +364,13 @@ is left is optimize-protocol's and logic-protocol's to judge, here."
                           (check-facts facts) (list width height))
                   children width height content violation)))
 
-(defun check-constraints (constraints children)
+(defun check-constraints (constraints children &optional viewport)
   "Refuse what a layout of CHILDREN refuses of CONSTRAINTS before a size and facts
 are known. -> the rulesets of the elements"
   (let* ((children (check-children children))
          (rulesets (parse-elements constraints)))
-    (build-layout (decide constraints rulesets children '() nil) children 0 0 '() nil)
+    (build-layout (decide constraints rulesets children '() nil) children 0 0 '() nil
+                  viewport)
     rulesets))
 
 (defun layout-with (layout &key (children nil children-p) (constraints nil constraints-p)
@@ -331,7 +402,8 @@ changed."
                             :pool (decision-rulings decision))
                     children width height
                     (if content-p content (layout-content layout))
-                    (if violation-p violation (layout-violation layout))))))
+                    (if violation-p violation (layout-violation layout))
+                    (layout-viewport layout)))))
 
 (defun layout-settled (layout before)
   "LAYOUT with its classes entered from those of the layout BEFORE; LAYOUT itself
@@ -347,7 +419,7 @@ when they are the same."
         layout
         (build-layout decision (layout-children layout)
                       (layout-width layout) (layout-height layout)
-                      (layout-content layout) (layout-violation layout)))))
+                      (layout-content layout) (layout-violation layout) (layout-viewport layout)))))
 
 (defun layout-deciding (layout decision)
   "LAYOUT with DECISION, which has the same key as its own: other facts or rules
@@ -356,6 +428,7 @@ give the same constraints, so the rows and the problem are the same."
                  :children (layout-children layout) :decision decision
                  :width (layout-width layout) :height (layout-height layout)
                  :content (layout-content layout) :violation (layout-violation layout)
+                 :viewport (layout-viewport layout)
                  :rows (layout-rows layout) :problem (layout-solver-problem layout)))
 
 (defun layout-problem (layout)
@@ -365,13 +438,14 @@ constraints and the content rows, then :violation when there is one. The
 answer is a fresh tree: it shares nothing with LAYOUT or with the constraints
 LAYOUT was given, so changing it changes neither."
   (check-type layout layout)
-  (copy-tree
-   (problem-plist (layout-subjects layout) (layout-rows layout) (layout-violation layout))))
+  (copy-tree (problem-plist (layout-variables layout) (layout-rows layout)
+                            (layout-violation layout))))
 
 (defun layout-report-rows (layout)
   "Every row a core of LAYOUT can name, in the problem's order: the rows of
 the problem, then the bounds of the variables."
-  (append (layout-rows layout) (bound-rows (layout-subjects layout))))
+  (append (layout-rows layout)
+          (bound-rows (layout-subjects layout) (layout-viewport layout))))
 
 (defun layout-without (layout names)
   "LAYOUT without the constraints whose id is among NAMES."

@@ -192,7 +192,7 @@ at one place stay at one place."
   (decision nil :read-only t)           ; which constraints apply; NIL for a leaf
   (answers '())                         ; ((QUESTION . ANSWER) ...), for the next update
   (known '())                           ; what is worked out from them, for this one
-  (placed nil)                          ; (WIDTH HEIGHT CONTENTS) its children are placed in
+  (placed nil)                          ; (WIDTH HEIGHT CONTENTS VIEWPORT) its children are placed in
   rectangle                             ; in window coordinates, on the grid
   extent)                               ; of what a scrolling box holds
 
@@ -295,7 +295,7 @@ down to the grid, or for no bound when WIDTH is NIL."
   "The problem of the smallest size, in the direction of the container row
 SIZE-ID, at which the required rows of LAYOUT hold. The rows keep their ids."
   (apply #'optimize-protocol:make-problem
-         (problem-plist (layout-subjects layout)
+         (problem-plist (layout-variables layout)
                         (remove-if (lambda (row)
                                      (and (getf (row-options row) :strength)
                                           (not (eq size-id (row-id row)))))
@@ -370,7 +370,7 @@ one too; else NIL."
         (loop for source in (cons record (record-sources record))
                 thereis (and source (some #'moved (record-answers source))))))))
 
-(defun solve-content (record question width height contents)
+(defun solve-content (record question width height contents viewport)
   "-> what TRY keeps: the ANSWER of the layout in RECORD's box, (STATUS (WIDTH
 HEIGHT) . RECTANGLES) or (:infeasible LAYOUT PROBLEM), and how it moves with
 WIDTH where the backend tells. Any other status ends the update: it is thrown to
@@ -378,7 +378,7 @@ the tree, with NIL before it."
   (let* ((tree (record-tree record))
          (layout (build-layout (record-decision record) (mapcar #'first contents)
                                (check-container-size width) (check-container-size height)
-                               contents nil))
+                               contents nil viewport))
          (problem (case question
                     (:least-width (required-problem layout :container-width))
                     (:least-height (required-problem layout :container-height))
@@ -412,23 +412,23 @@ the tree, with NIL before it."
             (:infeasible (make-answer (list status layout problem) nil))
             (t (throw tree (values nil status nil nil)))))))))
 
-(defun try (record question width height contents)
+(defun try (record question width height contents viewport)
   "The content of SOLVE-CONTENT's answer, solved only when something it depends
 on is new, and not for a width at which an answer kept is known to hold. Of the
 rules it depends on the constraints that apply, not on why they do."
   (let ((asked (list question (decision-key (record-decision record))
-                     width height contents)))
+                     width height contents viewport)))
     (answer-content
      (remembered record asked
                  (lambda ()
                    (or (answer-from-another-width record asked)
-                       (solve-content record question width height contents)))))))
+                       (solve-content record question width height contents viewport)))))))
 
-(defun ask (record question width height contents)
+(defun ask (record question width height contents viewport)
   "The answer of TRY. A layout that cannot hold ends the update: it throws to the
 tree NIL, the status, the report and the path. The answer may be an earlier
 update's; the report is about the rules and facts of this one."
-  (let ((answer (try record question width height contents))
+  (let ((answer (try record question width height contents viewport))
         (tree (record-tree record)))
     (if (eq :infeasible (first answer))
         (destructuring-bind (status layout problem) answer
@@ -439,6 +439,38 @@ update's; the report is about the rules and facts of this one."
                                                     :backend (tree-backend tree))))
                               (record-path record))))
         answer)))
+
+(defun viewport (record width height)
+  "What the constraints of RECORD's box read as its viewport when the box is WIDTH
+by HEIGHT, each a size or :NATURAL. NIL when they read none: then a new viewport
+is no new question."
+  (let ((box (record-box record)))
+    (when (and (box-scroll box)
+               (known record :reads-viewport
+                      (lambda ()
+                        (reads-viewport-p (record-decision record)
+                                          (mapcar #'record-key (record-children record))))))
+      (list (and (box-scrolls-p box :width) width)
+            (and (box-scrolls-p box :height) height)))))
+
+(defun viewport-across (viewport)
+  "VIEWPORT before heights are known."
+  (and viewport (list (first viewport) (and (second viewport) :natural))))
+
+(defun content-size-on-grid (holds size room grid)
+  "SIZE, that of what a box holds, rounded up as ROUND-UP-IF does it; but what fits
+in the viewport's ROOM is not rounded out of it, or it would scroll by less than a
+pixel."
+  (if (and (realp room) (<= size room) (< room (round-up size grid)))
+      size
+      (round-up-if holds size grid)))
+
+;;; ---- the viewport of a scrolling box ----
+;;;
+;;; Two things keep a layout from chasing itself. What a box reports to its
+;;; container is worked out before the container gives it a size, with a viewport
+;;; that is as small as the constraints allow (:NATURAL). And what the box holds is
+;;; laid out once, in the viewport it was given, which nothing in it can change.
 
 ;;; ---- what a box reports ----
 
@@ -497,14 +529,14 @@ the minimum and not above the maximum."
               record :width
               :size (lambda ()
                       (cond ((box-measured box) (first (measured-size record nil)))
-                            ((box-container-p box) (natural-content-width record))
+                            ((box-container-p box) (natural-content-width record (viewport record :natural :natural)))
                             (t 0)))
               :minimum (and (box-container-p box)
                             (not (box-scrolls-p box :width))
                             (lambda ()
                               (first (second (ask record :least-width :natural :natural
-                                                  (least-contents
-                                                   (width-contents record)))))))
+                                                  (least-contents (width-contents record))
+                                                  (viewport record :natural :natural))))))
               :holds (lambda (width) (width-holds-p record width)))))))
 
 (defun height-sizes (record width)
@@ -517,15 +549,17 @@ the minimum and not above the maximum."
               :size (lambda ()
                       (cond ((box-measured box) (second (measured-size record width)))
                             ((box-container-p box)
-                             (natural-content-height record (content-width record width)))
+                             (natural-content-height record (content-width record width)
+                                                     (viewport record width :natural)))
                             (t 0)))
               :minimum (and (box-container-p box)
                             (not (box-scrolls-p box :height))
                             (lambda ()
-                              (let ((width (content-width record width)))
+                              (let ((viewport (viewport record width :natural))
+                                    (width (content-width record width)))
                                 (second (second (ask record :least-height width :natural
-                                                     (least-contents
-                                                      (all-contents record width))))))))
+                                                     (least-contents (all-contents record width viewport))
+                                                     viewport))))))
               :holds (lambda (height) (height-holds-p record width height)))))))
 
 ;;; ---- the layout inside a box ----
@@ -540,53 +574,58 @@ their width, and the heights they state."
                                (append (width-sizes child)
                                        (reported-sizes child :height)))))))
 
-(defun natural-content-width (record)
+(defun natural-content-width (record viewport)
   "The natural width of what is in RECORD's box, on the grid if it holds there."
-  (round-up-if (lambda (width) (content-width-holds-p record width))
-               (first (second (ask record :natural-width :natural :natural
-                                   (width-contents record))))
-               (tree-grid (record-tree record))))
+  (content-size-on-grid (lambda (width) (content-width-holds-p record width viewport))
+                        (first (second (ask record :natural-width :natural :natural
+                                            (width-contents record) viewport)))
+                        (first viewport)
+                        (tree-grid (record-tree record))))
 
 (defun content-width (record width)
   "The width the content of RECORD's box is laid out at when the box is WIDTH
 wide."
   (if (box-scrolls-p (record-box record) :width)
-      (natural-content-width record)
+      (natural-content-width record (viewport record width :natural))
       width))
 
-(defun child-widths (record width)
-  "The widths of the children when the content is WIDTH wide."
+(defun child-widths (record width viewport)
+  "The widths of the children when the content is WIDTH wide in VIEWPORT."
   (loop for (nil nil nil child-width) in (cddr (ask record :widths width :natural
-                                                    (width-contents record)))
+                                                    (width-contents record)
+                                                    (viewport-across viewport)))
         collect child-width))
 
-(defun all-contents (record width)
-  "The content sizes of the children when the content is WIDTH wide: the heights
-they report are those at the widths they get."
-  (known record (list :contents width)
+(defun all-contents (record width viewport)
+  "The content sizes of the children when the content is WIDTH wide in VIEWPORT: the
+heights they report are those at the widths they get."
+  (known record (list :contents width (viewport-across viewport))
          (lambda ()
            (loop for child in (record-children record)
-                 for child-width in (child-widths record width)
+                 for child-width in (child-widths record width viewport)
                  collect (cons (record-key child)
                                (append (width-sizes child)
                                        (height-sizes child child-width)))))))
 
-(defun natural-content-height (record width)
-  "The natural height of what is in RECORD's box when it is WIDTH wide, on the
-grid if it holds there."
-  (round-up-if (lambda (height) (content-height-holds-p record width height))
-               (second (second (ask record :natural-height width :natural
-                                    (all-contents record width))))
-               (tree-grid (record-tree record))))
+(defun natural-content-height (record width viewport)
+  "The natural height of what is in RECORD's box when it is WIDTH wide in VIEWPORT,
+on the grid if it holds there."
+  (content-size-on-grid (lambda (height) (content-height-holds-p record width height viewport))
+                        (second (second (ask record :natural-height width :natural
+                                             (all-contents record width viewport)
+                                             viewport)))
+                        (second viewport)
+                        (tree-grid (record-tree record))))
 
-(defun content-width-holds-p (record width)
+(defun content-width-holds-p (record width viewport)
   "True when what is in RECORD's box, and in the boxes below it, can be laid out
-WIDTH wide. The questions are those of a layout at that width, so a width that
-holds costs nothing more when it is used."
-  (known record (list :width-holds width)
+WIDTH wide in VIEWPORT. The questions are those of a layout at that width, so a
+width that holds costs nothing more when it is used."
+  (known record (list :width-holds width viewport)
          (lambda ()
            (destructuring-bind (status size . rectangles)
-               (try record :widths width :natural (width-contents record))
+               (try record :widths width :natural (width-contents record)
+                    (viewport-across viewport))
              (declare (ignore size))
              (and (not (eq :infeasible status))
                   (loop for child in (record-children record)
@@ -598,18 +637,18 @@ holds costs nothing more when it is used."
   (let ((box (record-box record)))
     (or (not (box-container-p box))
         (box-scrolls-p box :width)
-        (content-width-holds-p record width))))
+        (content-width-holds-p record width (viewport record width :natural)))))
 
-(defun content-height-holds-p (record width height)
+(defun content-height-holds-p (record width height viewport)
   "As CONTENT-WIDTH-HOLDS-P, for HEIGHT at WIDTH."
-  (known record (list :height-holds width height)
+  (known record (list :height-holds width height viewport)
          (lambda ()
            (destructuring-bind (status size . rectangles)
-               (try record :places width height (all-contents record width))
+               (try record :places width height (all-contents record width viewport) viewport)
              (declare (ignore size))
              (and (not (eq :infeasible status))
                   (loop for child in (record-children record)
-                        for child-width in (child-widths record width)
+                        for child-width in (child-widths record width viewport)
                         for (nil nil nil nil child-height) in rectangles
                         always (height-holds-p child child-width child-height)))))))
 
@@ -618,7 +657,8 @@ holds costs nothing more when it is used."
   (let ((box (record-box record)))
     (or (not (box-container-p box))
         (box-scrolls-p box :height)
-        (content-height-holds-p record (content-width record width) height))))
+        (content-height-holds-p record (content-width record width) height
+                                (viewport record width height)))))
 
 (defun place (record left top width height measured-width)
   "Give RECORD's box the exact rectangle LEFT TOP WIDTH HEIGHT of the window and
@@ -633,23 +673,36 @@ again for that."
     (when (box-container-p box)
       (let* ((across-p (box-scrolls-p box :width))
              (down-p (box-scrolls-p box :height))
+             (viewport (viewport record measured-width height))
              (measured-width (content-width record measured-width))
+             (shown (list width height))
              (width (if across-p measured-width width))
-             (height (if down-p (natural-content-height record measured-width) height))
-             (contents (all-contents record measured-width)))
-        (setf (record-placed record) (list width height contents))
+             (height (if down-p
+                         (natural-content-height record measured-width viewport)
+                         height))
+             (contents (all-contents record measured-width viewport)))
+        (setf (record-placed record) (list width height contents viewport))
         (destructuring-bind (&optional (x 0) (y 0))
             (rest (assoc (record-path record) (tree-offsets tree) :test #'equal))
           (loop for child in (record-children record)
-                for child-measured-width in (child-widths record measured-width)
+                for child-measured-width in (child-widths record measured-width viewport)
                 for (nil child-left child-top child-width child-height)
-                  in (cddr (ask record :places width height contents))
+                  in (cddr (ask record :places width height contents viewport))
                 do (place child (- (+ left child-left) x) (- (+ top child-top) y)
                           child-width child-height child-measured-width)))
         (when (box-scroll box)
-          (setf (record-extent record)
-                (list (if across-p (round-up width grid) (third rectangle))
-                      (if down-p (round-up height grid) (fourth rectangle)))))))))
+          (flet ((extent (size shown pixels)
+                   ;; what fits in the viewport has no pixel to scroll
+                   (if (<= size shown)
+                       (min (round-up size grid) pixels)
+                       (round-up size grid))))
+            (setf (record-extent record)
+                  (list (if across-p
+                            (extent width (first shown) (third rectangle))
+                            (third rectangle))
+                        (if down-p
+                            (extent height (second shown) (fourth rectangle))
+                            (fourth rectangle))))))))))
 
 ;;; ---- updating ----
 
@@ -775,9 +828,9 @@ scrolls, the size of the box in the other. A fresh list."
 size, its contents and the classes of the window then; NIL when there is none."
   (let ((record (last-record tree path)))
     (when (and record (record-placed record))
-      (destructuring-bind (width height contents) (copy-tree (record-placed record))
+      (destructuring-bind (width height contents viewport) (copy-tree (record-placed record))
         (build-layout (record-decision record) (mapcar #'first contents)
-                      width height contents nil)))))
+                      width height contents nil viewport)))))
 
 (defun layout-tree-report (tree)
   "The report and the container's path when the last update was infeasible, else
