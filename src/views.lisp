@@ -247,8 +247,14 @@ the containers directly in it, each relative to its own container."
         (declare (ignore width height))
         (walk handle left top)))))
 
+(defun log-problem (follower path problem)
+  "The view hears nothing of PROBLEM, so the log of the run does."
+  (stack-log:warn "a layout keeps its last rectangles"
+                  :view (follower-id follower) :path path :problem (princ-to-string problem)))
+
 (defun lay-out-follower (layouts follower)
-  "Bring the layouts of FOLLOWER's containers up to its tree and its facts."
+  "Bring the layouts of FOLLOWER's containers up to its tree and its facts. A container
+that could be laid out before and cannot be now is logged, once."
   (let* ((facts (follower-facts follower))
          (size (reported-size-reader facts))
          (rule-facts (view-facts-for-rules facts)))
@@ -259,12 +265,14 @@ the containers directly in it, each relative to its own container."
                             (list width height
                                   (describe-container layouts follower handle path size)
                                   rule-facts))
-          when (and inputs
-                    (not (equal inputs (container-inputs container)))
-                    (update-container layouts container inputs))
-            do (setf (container-rectangles container)
-                     (placed-children follower (view-layouts-run layouts) handle
-                                      (container-tree container))))))
+          for known-problem = (container-problem container)
+          when (and inputs (not (equal inputs (container-inputs container))))
+            do (cond ((update-container layouts container inputs)
+                      (setf (container-rectangles container)
+                            (placed-children follower (view-layouts-run layouts) handle
+                                             (container-tree container))))
+                     ((null known-problem)
+                      (log-problem follower path (container-problem container)))))))
 
 ;;; ---- what a view is told ----
 
