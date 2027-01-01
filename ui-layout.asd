@@ -1,5 +1,5 @@
 (defsystem "ui-layout"
-  :version "0.7.1"
+  :version "0.7.2"
   :description "Layout constraints for ui-protocol, solved through optimize-protocol"
   :author "Nikolai Matiushev"
   :license "MIT"

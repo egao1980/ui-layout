@@ -242,7 +242,7 @@ applies with ARGUMENTS."
                          (format nil "~A~{.~A~}~@[-~D~]" (symbol-name base)
                                  (mapcar #'text arguments) (if name nil position))))))
         (flet ((in-variables ()
-                 (values (intern text '#:ui-layout/variables))))
+                 (values (intern text (variables-package)))))
           (if (or (null package) (eq package (find-package '#:common-lisp)))
               (in-variables)
               ;; a package may refuse new symbols, as SBCL's locked ones do

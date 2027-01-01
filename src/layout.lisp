@@ -19,10 +19,17 @@
 
 ;;; ---- names of variables and content rows ----
 
+;;; A program saved without its unused parts (Miser, strip level 3) loses each package that
+;;; has no symbol in use, and no variable of a layout is there when it is saved. The symbol
+;;; named here is in use as long as this function is, and so is its package.
+(defun variables-package ()
+  "The package ui-layout/variables."
+  (symbol-package 'ui-layout/variables::home))
+
 (defun variables-symbol (subject suffix)
   "The symbol TEXT.suffix of ui-layout/variables, SUFFIX in lower case."
   (intern (format nil "~A.~(~A~)" (subject-text subject) (symbol-name suffix))
-          '#:ui-layout/variables))
+          (variables-package)))
 
 (defun layout-variable (attribute subject)
   "The variable of ATTRIBUTE (left, top, width or height, by name) of SUBJECT
