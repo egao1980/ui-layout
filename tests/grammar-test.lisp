@@ -79,6 +79,19 @@
     (ok (eq (find-package "UI-LAYOUT/VARIABLES") (symbol-package variable)))
     (ok (eq variable (layout-variable attribute subject)) "the same symbol each time")))
 
+(deftest variables-need-no-package-name
+  ;; A saved program may lose what is only looked up by name (#23). That their package is
+  ;; kept at all is shown with a stripped world of Miser, not here.
+  (let* ((package (find-package '#:ui-layout/variables)) (name (package-name package))
+         (before (layout-variable 'left :self)))
+    (rename-package package '#:ui-layout/variables-renamed)
+    (unwind-protect
+         (progn
+           (ok (eq before (layout-variable 'left :self)))
+           (ok (eq package (symbol-package (layout-variable 'width "never named before")))))
+      (rename-package package name))
+    (ok (eq package (find-package '#:ui-layout/variables)))))
+
 (deftest variable-refusals
   (ok (eq :attribute (refusal-reason (lambda () (layout-variable 'right "nav"))))
       "a shorthand is no variable")
